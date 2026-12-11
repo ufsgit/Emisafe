@@ -35,8 +35,9 @@ async function verifyCertificate(req, res, next) {
        FROM certificates c
        INNER JOIN employees e ON c.employee_id = e.id
        LEFT JOIN certificate_types ct ON c.certificate_type_id = ct.id
-       WHERE UPPER(c.certificate_number) = UPPER(?)
-          OR REPLACE(UPPER(e.emirates_id), '-', '') = REPLACE(UPPER(?), '-', '')
+       WHERE c.approval_status = 'approved'
+         AND (UPPER(c.certificate_number) = UPPER(?)
+           OR REPLACE(UPPER(e.emirates_id), '-', '') = REPLACE(UPPER(?), '-', ''))
        ORDER BY c.id DESC
        LIMIT 1`,
       [certificateNumber, certificateNumber]

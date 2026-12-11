@@ -16,6 +16,11 @@ const certValidationRules = [
     .isInt()
     .withMessage('Valid certification scope must be selected.'),
   body('scope_name').trim().notEmpty().withMessage('Certification scope is required.'),
+  body('scope_remarks')
+    .optional({ nullable: true, checkFalsy: true })
+    .trim()
+    .isLength({ max: 255 })
+    .withMessage('Scope details must be 255 characters or fewer.'),
   body('accreditation_status')
     .optional({ nullable: true })
     .isIn(['EIAC', 'Non-EIAC'])
@@ -44,24 +49,21 @@ const certValidationRules = [
   handleValidationErrors
 ];
 
-const CERT_WRITE_ROLES = ['admin', 'certification_manager', 'examiner'];
+const CERT_VIEW_ROLES = ['admin', 'certification_manager', 'technical_coordinator'];
 
-router.get('/', certificateController.listCertificates);
-router.get('/format', certificateController.getCertificateFormat);
-router.post('/format', requireRole('admin'), certificateController.uploadCertificateFormat);
-router.delete('/format', requireRole('admin'), certificateController.deleteCertificateFormat);
-// NOTE: next-number must be registered BEFORE '/:id'
-router.get('/next-number', requireRole(...CERT_WRITE_ROLES), certificateController.getNextCertificateNumber);
-router.get('/:id', [param('id').isInt().withMessage('Valid certificate ID required.'), handleValidationErrors], certificateController.getCertificateById);
-router.post('/', requireRole(...CERT_WRITE_ROLES), certValidationRules, certificateController.createCertificate);
-router.put('/:id', requireRole(...CERT_WRITE_ROLES), [param('id').isInt().withMessage('Valid certificate ID required.'), ...certValidationRules], certificateController.updateCertificate);
-// Only certification managers may approve — admin and others are explicitly NOT allowed
+router.get('/', requireRole(...CERT_VIEW_ROLES), certificateController.listCertificates);
+// NOTE: next-number must be registered BEFORE '/:id' — Admin and Examiners can issue certificates
+router.get('/next-number', requireRole('admin', 'examiner'), certificateController.getNextCertificateNumber);
+router.get('/:id', requireRole(...CERT_VIEW_ROLES), [param('id').isInt().withMessage('Valid certificate ID required.'), handleValidationErrors], certificateController.getCertificateById);
+router.post('/', requireRole('admin', 'examiner'), certValidationRules, certificateController.createCertificate);
+router.put('/:id', requireRole('admin'), [param('id').isInt().withMessage('Valid certificate ID required.'), ...certValidationRules], certificateController.updateCertificate);
+// Only Administrator and Certification Manager can approve certificates
 router.patch(
   '/:id/approve',
-  requireRole('certification_manager'),
+  requireRole('admin', 'certification_manager'),
   [param('id').isInt().withMessage('Valid certificate ID required.'), handleValidationErrors],
   certificateController.approveCertificate
 );
-router.delete('/:id', requireRole(...CERT_WRITE_ROLES), [param('id').isInt().withMessage('Valid certificate ID required.'), handleValidationErrors], certificateController.deleteCertificate);
+router.delete('/:id', requireRole('admin'), [param('id').isInt().withMessage('Valid certificate ID required.'), handleValidationErrors], certificateController.deleteCertificate);
 
 module.exports = router;

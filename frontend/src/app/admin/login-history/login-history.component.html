@@ -7,7 +7,7 @@
         type="text" 
         [(ngModel)]="search" 
         (ngModelChange)="onSearchChange()" 
-        placeholder="Search by name or email..."
+        placeholder="Search by name or username..."
         class="form-control search-input"
       />
     </div>
@@ -33,7 +33,7 @@
           <tr>
             <th>Time</th>
             <th>Name</th>
-            <th>Email</th>
+            <th>Username</th>
             <th>Role</th>
             <th>IP</th>
             <th>Device</th>
@@ -51,7 +51,7 @@
                 </div>
               </td>
               <td>
-                <div class="cell-truncate" [title]="entry.email">{{ entry.email }}</div>
+                <div class="cell-truncate font-mono" [title]="entry.username || entry.email">{{ entry.username || entry.email }}</div>
               </td>
               <td>
                 <span class="role-chip">{{ roleLabel(entry.role) }}</span>

@@ -3,8 +3,15 @@ const db = require('../config/db');
 const { saveBase64Upload, deleteUploadedFile } = require('../services/uploadService');
 
 const ROLES = ['admin', 'certification_manager', 'examiner', 'technical_coordinator'];
+const SIGNATURE_ROLES = ['certification_manager', 'examiner'];
 
-const USER_COLUMNS = 'id, name, email, role, is_active, photo, created_at';
+function signatureRoleFolder(role) {
+  if (role === 'certification_manager') return 'signatures/certification-manager';
+  if (role === 'examiner') return 'signatures/examiner';
+  return 'signatures/other';
+}
+
+const USER_COLUMNS = 'id, name, username, role, is_active, photo, signature, created_at';
 
 async function listUsers(req, res, next) {
   try {
@@ -17,7 +24,7 @@ async function listUsers(req, res, next) {
     const params = [];
 
     if (search) {
-      whereClauses.push('(name LIKE ? OR email LIKE ? OR role LIKE ?)');
+      whereClauses.push('(name LIKE ? OR username LIKE ? OR role LIKE ?)');
       const term = `%${search}%`;
       params.push(term, term, term);
     }
@@ -53,7 +60,8 @@ async function listUsers(req, res, next) {
 
 async function createUser(req, res, next) {
   try {
-    const { name, email, password, role, photo } = req.body;
+    const { name, username, password, role, photo } = req.body;
+    const normalizedUsername = String(username || '').trim().toLowerCase();
 
     if (!ROLES.includes(role)) {
       return res.status(400).json({
@@ -62,17 +70,17 @@ async function createUser(req, res, next) {
       });
     }
 
-    const [existing] = await db.query('SELECT id FROM admins WHERE email = ?', [email]);
+    const [existing] = await db.query('SELECT id FROM admins WHERE LOWER(username) = LOWER(?)', [normalizedUsername]);
     if (existing.length > 0) {
       return res.status(400).json({
         success: false,
-        message: 'A user with this email address already exists.'
+        message: 'A user with this username already exists.'
       });
     }
 
     let photoPath = null;
     if (photo) {
-      photoPath = saveBase64Upload(photo, 'users', 'photo');
+      photoPath = await saveBase64Upload(photo, 'users', 'photo');
       if (!photoPath) {
         return res.status(400).json({
           success: false,
@@ -84,9 +92,9 @@ async function createUser(req, res, next) {
     const passwordHash = await bcrypt.hash(password, 10);
 
     const [result] = await db.query(
-      `INSERT INTO admins (name, email, password_hash, role, is_active, photo, created_by)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`,
-      [name, email.trim().toLowerCase(), passwordHash, role, photoPath, req.admin.id]
+      `INSERT INTO admins (name, username, email, password_hash, role, is_active, photo, created_by)
+       VALUES (?, ?, NULL, ?, ?, 1, ?, ?)`,
+      [name, normalizedUsername, passwordHash, role, photoPath, req.admin.id]
     );
 
     const [created] = await db.query(
@@ -111,7 +119,7 @@ function isDeactivating(value) {
 async function updateUser(req, res, next) {
   try {
     const { id } = req.params;
-    const { name, email, role, password, photo, is_active } = req.body;
+    const { name, username, role, password, photo, is_active } = req.body;
 
     const [existing] = await db.query(`SELECT ${USER_COLUMNS} FROM admins WHERE id = ?`, [id]);
     if (existing.length === 0) {
@@ -144,23 +152,23 @@ async function updateUser(req, res, next) {
       });
     }
 
-    const newEmail = email !== undefined ? String(email).trim().toLowerCase() : current.email;
-    if (newEmail !== current.email) {
+    const newUsername = username !== undefined ? String(username).trim().toLowerCase() : current.username;
+    if (newUsername !== current.username) {
       const [conflict] = await db.query(
-        'SELECT id FROM admins WHERE email = ? AND id != ?',
-        [newEmail, id]
+        'SELECT id FROM admins WHERE LOWER(username) = LOWER(?) AND id != ?',
+        [newUsername, id]
       );
       if (conflict.length > 0) {
         return res.status(400).json({
           success: false,
-          message: 'Another user with this email address already exists.'
+          message: 'Another user with this username already exists.'
         });
       }
     }
 
     let photoPath = current.photo;
     if (photo !== undefined && photo !== null && photo !== '') {
-      const saved = saveBase64Upload(photo, 'users', 'photo');
+      const saved = await saveBase64Upload(photo, 'users', 'photo');
       if (!saved) {
         return res.status(400).json({
           success: false,
@@ -168,7 +176,7 @@ async function updateUser(req, res, next) {
         });
       }
       if (current.photo && current.photo !== saved) {
-        deleteUploadedFile(current.photo);
+        await deleteUploadedFile(current.photo);
       }
       photoPath = saved;
     }
@@ -178,7 +186,7 @@ async function updateUser(req, res, next) {
     await db.query(
       `UPDATE admins SET
         name = ?,
-        email = ?,
+        username = ?,
         role = ?,
         photo = ?,
         is_active = ?,
@@ -186,7 +194,7 @@ async function updateUser(req, res, next) {
        WHERE id = ?`,
       [
         name !== undefined ? name : current.name,
-        newEmail,
+        newUsername,
         role !== undefined ? role : current.role,
         photoPath,
         is_active !== undefined ? (isDeactivating(is_active) ? 0 : 1) : current.is_active,
@@ -207,8 +215,68 @@ async function updateUser(req, res, next) {
   }
 }
 
+async function updateUserSignature(req, res, next) {
+  try {
+    const { id } = req.params;
+    const { signature } = req.body || {};
+
+    if (!signature || typeof signature !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Signature image is required.'
+      });
+    }
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(signature.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid signature format. Please upload a PNG, JPG, or WEBP image.'
+      });
+    }
+
+    const [existing] = await db.query(`SELECT ${USER_COLUMNS} FROM admins WHERE id = ?`, [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found.'
+      });
+    }
+
+    const user = existing[0];
+    if (!SIGNATURE_ROLES.includes(user.role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Signatures are only supported for Certification Managers and Examiners.'
+      });
+    }
+
+    const savedPath = await saveBase64Upload(signature, signatureRoleFolder(user.role), 'signature');
+    if (!savedPath) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid signature image. Please upload a valid PNG/JPG image.'
+      });
+    }
+
+    if (user.signature && user.signature !== savedPath) {
+      await deleteUploadedFile(user.signature);
+    }
+
+    await db.query('UPDATE admins SET signature = ? WHERE id = ?', [savedPath, id]);
+    const [updated] = await db.query(`SELECT ${USER_COLUMNS} FROM admins WHERE id = ?`, [id]);
+
+    return res.json({
+      success: true,
+      message: 'Signature saved successfully.',
+      data: { user: updated[0] }
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   listUsers,
   createUser,
-  updateUser
+  updateUser,
+  updateUserSignature
 };

@@ -5,6 +5,17 @@ const { saveBase64Upload, deleteUploadedFile } = require('../services/uploadServ
 
 const DOC_TYPES = ['Passport', 'Emirates ID', 'Photo', 'Other'];
 
+const DOC_TYPE_FOLDERS = {
+  'Passport': 'documents/passport',
+  'Emirates ID': 'documents/emirates-id',
+  'Photo': 'documents/photo',
+  'Other': 'documents/other'
+};
+
+function docTypeToFolder(docType) {
+  return DOC_TYPE_FOLDERS[docType] || 'documents/other';
+}
+
 async function listEmployees(req, res, next) {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -91,7 +102,7 @@ async function getEmployeeById(req, res, next) {
     const [certRows] = await db.query(
       `SELECT c.id, c.scope_name, c.accreditation_status,
               c.certificate_number, c.issue_date, c.expiry_date,
-              c.company_name, c.status,
+              c.company_name, c.status, c.approval_status,
               ct.name AS certificate_type_name
        FROM certificates c
        LEFT JOIN certificate_types ct ON c.certificate_type_id = ct.id
@@ -167,6 +178,52 @@ async function lookupEmployee(req, res, next) {
   }
 }
 
+async function insertCandidateDocuments(employeeId, files) {
+  if (!Array.isArray(files) || files.length === 0) {
+    return { error: 'At least one file is required. Expected { files: [{ doc_type, file_name, dataBase64 }] }.' };
+  }
+
+  const savedPaths = [];
+  const inserted = [];
+
+  for (const file of files) {
+    if (!file || !file.dataBase64) {
+      await Promise.all(savedPaths.map(p => deleteUploadedFile(p)));
+      return { error: 'Each file must include dataBase64.' };
+    }
+
+    const docType = DOC_TYPES.includes(file.doc_type) ? file.doc_type : 'Other';
+    const originalName = path.basename(String(file.file_name || 'document')).slice(0, 255) || 'document';
+
+    const filePath = await saveBase64Upload(file.dataBase64, docTypeToFolder(docType), originalName);
+    if (!filePath) {
+      await Promise.all(savedPaths.map(p => deleteUploadedFile(p)));
+      return { error: `Invalid file data for "${originalName}". Provide a valid base64 image/document.` };
+    }
+    savedPaths.push(filePath);
+
+    try {
+      const [result] = await db.query(
+        `INSERT INTO candidate_documents (employee_id, doc_type, file_name, file_path)
+         VALUES (?, ?, ?, ?)`,
+        [employeeId, docType, originalName, filePath]
+      );
+      inserted.push({
+        id: result.insertId,
+        doc_type: docType,
+        file_name: originalName,
+        file_path: filePath,
+        created_at: new Date()
+      });
+    } catch (dbError) {
+      await Promise.all(savedPaths.map(p => deleteUploadedFile(p)));
+      throw dbError;
+    }
+  }
+
+  return { inserted };
+}
+
 async function createEmployee(req, res, next) {
   try {
     const {
@@ -181,7 +238,8 @@ async function createEmployee(req, res, next) {
       job_title,
       address,
       company,
-      is_active
+      is_active,
+      documents
     } = req.body;
 
     if (!photo) {
@@ -204,7 +262,7 @@ async function createEmployee(req, res, next) {
       });
     }
 
-    const photoPath = saveBase64Upload(photo, 'candidates', 'photo');
+    const photoPath = await saveBase64Upload(photo, 'candidates', 'photo');
     if (!photoPath) {
       return res.status(400).json({
         success: false,
@@ -233,6 +291,18 @@ async function createEmployee(req, res, next) {
         ]
       );
 
+      if (Array.isArray(documents) && documents.length > 0) {
+        const docResult = await insertCandidateDocuments(result.insertId, documents);
+        if (docResult.error) {
+          await db.query('DELETE FROM employees WHERE id = ?', [result.insertId]);
+          await deleteUploadedFile(photoPath);
+          return res.status(400).json({
+            success: false,
+            message: docResult.error
+          });
+        }
+      }
+
       const [created] = await db.query(
         `SELECT e.id, e.name, e.photo, e.email, e.phone,
                 e.emirates_id, e.job_title, e.company, e.is_active
@@ -249,8 +319,9 @@ async function createEmployee(req, res, next) {
         }
       });
     } catch (dbError) {
-      // Clean up the orphaned upload if the insert fails
-      deleteUploadedFile(photoPath);
+      // Clean up any partial candidate row & orphaned uploads if the insert fails
+      await db.query('DELETE FROM employees WHERE emirates_id = ?', [emirates_id]).catch(() => { });
+      await deleteUploadedFile(photoPath);
       throw dbError;
     }
   } catch (error) {
@@ -273,7 +344,8 @@ async function updateEmployee(req, res, next) {
       job_title,
       address,
       company,
-      is_active
+      is_active,
+      documents
     } = req.body;
 
     const [existing] = await db.query(
@@ -307,7 +379,7 @@ async function updateEmployee(req, res, next) {
 
     let photoPath = current.photo;
     if (photo !== undefined && photo !== null && photo !== '') {
-      const saved = saveBase64Upload(photo, 'candidates', 'photo');
+      const saved = await saveBase64Upload(photo, 'candidates', 'photo');
       if (!saved) {
         return res.status(400).json({
           success: false,
@@ -315,7 +387,7 @@ async function updateEmployee(req, res, next) {
         });
       }
       if (current.photo && current.photo !== saved) {
-        deleteUploadedFile(current.photo);
+        await deleteUploadedFile(current.photo);
       }
       photoPath = saved;
     }
@@ -351,6 +423,16 @@ async function updateEmployee(req, res, next) {
         id
       ]
     );
+
+    if (Array.isArray(documents) && documents.length > 0) {
+      const docResult = await insertCandidateDocuments(id, documents);
+      if (docResult.error) {
+        return res.status(400).json({
+          success: false,
+          message: docResult.error
+        });
+      }
+    }
 
     const [updated] = await db.query(
       `SELECT e.id, e.name, e.photo, e.email, e.phone,
@@ -402,9 +484,9 @@ async function deleteEmployee(req, res, next) {
 
     await db.query('DELETE FROM employees WHERE id = ?', [id]);
 
-    // Documents rows cascade; remove their files from disk
-    if (existing[0].photo) deleteUploadedFile(existing[0].photo);
-    docRows.forEach(d => deleteUploadedFile(d.file_path));
+    // Documents rows cascade; remove their files from storage
+    if (existing[0].photo) await deleteUploadedFile(existing[0].photo);
+    await Promise.all(docRows.map(d => deleteUploadedFile(d.file_path)));
 
     return res.json({
       success: true,
@@ -491,57 +573,15 @@ async function uploadDocuments(req, res, next) {
       });
     }
 
-    if (!Array.isArray(files) || files.length === 0) {
+    const docResult = await insertCandidateDocuments(id, files);
+    if (docResult.error) {
       return res.status(400).json({
         success: false,
-        message: 'At least one file is required. Expected { files: [{ doc_type, file_name, dataBase64 }] }.'
+        message: docResult.error
       });
     }
 
-    const savedPaths = [];
-    const inserted = [];
-
-    for (const file of files) {
-      if (!file || !file.dataBase64) {
-        savedPaths.forEach(p => deleteUploadedFile(p));
-        return res.status(400).json({
-          success: false,
-          message: 'Each file must include dataBase64.'
-        });
-      }
-
-      const docType = DOC_TYPES.includes(file.doc_type) ? file.doc_type : 'Other';
-      const originalName = path.basename(String(file.file_name || 'document')).slice(0, 255) || 'document';
-
-      const filePath = saveBase64Upload(file.dataBase64, 'candidates', originalName);
-      if (!filePath) {
-        savedPaths.forEach(p => deleteUploadedFile(p));
-        return res.status(400).json({
-          success: false,
-          message: `Invalid file data for "${originalName}". Provide a valid base64 image/document.`
-        });
-      }
-      savedPaths.push(filePath);
-
-      try {
-        const [result] = await db.query(
-          `INSERT INTO candidate_documents (employee_id, doc_type, file_name, file_path)
-           VALUES (?, ?, ?, ?)`,
-          [id, docType, originalName, filePath]
-        );
-        inserted.push({
-          id: result.insertId,
-          doc_type: docType,
-          file_name: originalName,
-          file_path: filePath,
-          created_at: new Date()
-        });
-      } catch (dbError) {
-        savedPaths.forEach(p => deleteUploadedFile(p));
-        throw dbError;
-      }
-    }
-
+    const { inserted } = docResult;
     return res.status(201).json({
       success: true,
       message: `${inserted.length} document${inserted.length > 1 ? 's' : ''} uploaded successfully.`,
@@ -570,7 +610,7 @@ async function deleteDocument(req, res, next) {
     }
 
     await db.query('DELETE FROM candidate_documents WHERE id = ?', [docId]);
-    deleteUploadedFile(rows[0].file_path);
+    await deleteUploadedFile(rows[0].file_path);
 
     return res.json({
       success: true,

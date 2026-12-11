@@ -7,7 +7,8 @@ export interface LoginHistoryEntry {
   id: number;
   user_id?: number | null;
   name: string;
-  email: string;
+  username?: string;
+  email?: string;
   role: string;
   ip?: string;
   user_agent?: string;

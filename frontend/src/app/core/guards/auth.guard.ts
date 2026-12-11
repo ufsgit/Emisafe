@@ -43,7 +43,7 @@ export const adminGuard: CanActivateFn = () => {
   }
 
   if (authService.isAuthenticated()) {
-    return authService.isAdmin() ? true : router.createUrlTree(['/admin/dashboard']);
+    return authService.isAdmin() ? true : router.createUrlTree([authService.defaultRoute()]);
   }
 
   if (authService.isAuthChecked()) {
@@ -55,8 +55,57 @@ export const adminGuard: CanActivateFn = () => {
       if (!isAuth) {
         return router.createUrlTree(['/admin/login']);
       }
-      return authService.isAdmin() ? true : router.createUrlTree(['/admin/dashboard']);
+      return authService.isAdmin() ? true : router.createUrlTree([authService.defaultRoute()]);
     })
+  );
+};
+
+export const nonExaminerGuard: CanActivateFn = () => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+  const platformId = inject(PLATFORM_ID);
+
+  if (!isPlatformBrowser(platformId)) {
+    return false;
+  }
+
+  if (authService.isAuthenticated()) {
+    return authService.isExaminer() ? router.createUrlTree(['/admin/candidates']) : true;
+  }
+
+  if (authService.isAuthChecked()) {
+    return router.createUrlTree(['/admin/login']);
+  }
+
+  return authService.checkSession().pipe(
+    map(isAuth => {
+      if (!isAuth) {
+        return router.createUrlTree(['/admin/login']);
+      }
+      return authService.isExaminer() ? router.createUrlTree(['/admin/candidates']) : true;
+    })
+  );
+};
+
+export const adminLandingGuard: CanActivateFn = () => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+  const platformId = inject(PLATFORM_ID);
+
+  if (!isPlatformBrowser(platformId)) {
+    return false;
+  }
+
+  if (authService.isAuthenticated()) {
+    return router.createUrlTree([authService.defaultRoute()]);
+  }
+
+  if (authService.isAuthChecked()) {
+    return router.createUrlTree(['/admin/login']);
+  }
+
+  return authService.checkSession().pipe(
+    map(isAuth => router.createUrlTree([isAuth ? authService.defaultRoute() : '/admin/login']))
   );
 };
 
@@ -70,7 +119,7 @@ export const guestGuard: CanActivateFn = (route, state) => {
   }
 
   if (authService.isAuthenticated()) {
-    return router.createUrlTree(['/admin/dashboard']);
+    return router.createUrlTree([authService.defaultRoute()]);
   }
 
   return true;

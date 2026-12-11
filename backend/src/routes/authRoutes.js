@@ -9,7 +9,19 @@ const router = express.Router();
 router.post(
   '/login',
   [
-    body('email').isEmail().withMessage('A valid email address is required.').normalizeEmail(),
+    body('username')
+      .optional({ nullable: true })
+      .trim(),
+    body('email')
+      .optional({ nullable: true })
+      .trim(),
+    body().custom((val) => {
+      const u = (val && (val.username || val.email)) ? String(val.username || val.email).trim() : '';
+      if (!u) {
+        throw new Error('Username is required.');
+      }
+      return true;
+    }),
     body('password').notEmpty().withMessage('Password is required.'),
     handleValidationErrors
   ],

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, adminGuard, guestGuard } from './core/guards/auth.guard';
+import { authGuard, adminGuard, nonExaminerGuard, adminLandingGuard, guestGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
   // 1. Public Verification Page (Server-Side Rendered on "/")
@@ -16,16 +16,16 @@ export const routes: Routes = [
     canActivate: [guestGuard]
   },
 
-  // 2b. Print-friendly certificate documents (auth-protected, NO navbar)
+  // 2b. Print-friendly certificate documents (auth-protected, NO navbar; blocked for examiners)
   {
     path: 'admin/certificates/:id/print',
     loadComponent: () => import('./admin/certificates/certificate-print.component').then(m => m.CertificatePrintComponent),
-    canActivate: [authGuard]
+    canActivate: [authGuard, nonExaminerGuard]
   },
   {
     path: 'admin/certificates/:id/alternate',
     loadComponent: () => import('./admin/certificates/certificate-alternate.component').then(m => m.CertificateAlternateComponent),
-    canActivate: [authGuard]
+    canActivate: [authGuard, nonExaminerGuard]
   },
   {
     path: 'admin/certificates/:id/card',
@@ -41,12 +41,14 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        redirectTo: 'dashboard',
-        pathMatch: 'full'
+        pathMatch: 'full',
+        canActivate: [adminLandingGuard],
+        loadComponent: () => import('./admin/candidates/candidates.component').then(m => m.CandidatesComponent)
       },
       {
         path: 'dashboard',
-        loadComponent: () => import('./admin/dashboard/dashboard.component').then(m => m.DashboardComponent)
+        loadComponent: () => import('./admin/dashboard/dashboard.component').then(m => m.DashboardComponent),
+        canActivate: [adminGuard]
       },
       {
         path: 'candidates',
@@ -54,24 +56,22 @@ export const routes: Routes = [
       },
       {
         path: 'candidates/:id',
-        loadComponent: () => import('./admin/candidates/candidate-detail.component').then(m => m.CandidateDetailComponent)
+        loadComponent: () => import('./admin/candidates/candidate-detail.component').then(m => m.CandidateDetailComponent),
+        canActivate: [nonExaminerGuard]
       },
       {
         path: 'scopes',
-        loadComponent: () => import('./admin/scopes/scopes.component').then(m => m.ScopesComponent)
+        loadComponent: () => import('./admin/scopes/scopes.component').then(m => m.ScopesComponent),
+        canActivate: [nonExaminerGuard]
       },
       {
         path: 'certificates',
         loadComponent: () => import('./admin/certificates/certificates.component').then(m => m.CertificatesComponent)
       },
       {
-        path: 'certificate-format',
-        loadComponent: () => import('./admin/certificate-format/certificate-format.component').then(m => m.CertificateFormatComponent),
-        canActivate: [adminGuard]
-      },
-      {
         path: 'reports',
-        loadComponent: () => import('./admin/reports/reports.component').then(m => m.ReportsComponent)
+        loadComponent: () => import('./admin/reports/reports.component').then(m => m.ReportsComponent),
+        canActivate: [adminGuard]
       },
       {
         path: 'users',

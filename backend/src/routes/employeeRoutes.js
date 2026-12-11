@@ -44,23 +44,23 @@ const updateEmployeeRules = [...commonRules, handleValidationErrors];
 
 const idRule = [param('id').isInt().withMessage('Valid candidate ID required.'), handleValidationErrors];
 
-const RECORD_MODIFY_ROLES = ['admin', 'certification_manager', 'examiner'];
+const CANDIDATE_VIEW_EDIT_ROLES = ['admin', 'certification_manager', 'technical_coordinator'];
 
-router.get('/', employeeController.listEmployees);
-// NOTE: lookup must be registered BEFORE '/:id'
+router.get('/', requireRole(...CANDIDATE_VIEW_EDIT_ROLES), employeeController.listEmployees);
+// NOTE: lookup must be registered BEFORE '/:id' (Examiner uses exact Emirates ID lookup when issuing certificates)
 router.get('/lookup', employeeController.lookupEmployee);
-router.get('/:id', idRule, employeeController.getEmployeeById);
-// Technical Coordinator (and all staff roles) may add new candidates
+router.get('/:id', requireRole(...CANDIDATE_VIEW_EDIT_ROLES), idRule, employeeController.getEmployeeById);
+// All staff roles (including Examiner and Technical Coordinator) may add new candidates
 router.post('/', createEmployeeRules, employeeController.createEmployee);
-// Modifying, deactivating, or deleting existing candidates requires non-coordinator privileges
-router.put('/:id', requireRole(...RECORD_MODIFY_ROLES), [...idRule, ...updateEmployeeRules], employeeController.updateEmployee);
-router.patch('/:id/toggle-status', requireRole(...RECORD_MODIFY_ROLES), idRule, employeeController.toggleEmployeeStatus);
-router.delete('/:id', requireRole(...RECORD_MODIFY_ROLES), idRule, employeeController.deleteEmployee);
+// Viewing/editing existing candidates is allowed for Admin, Manager, and Technical Coordinator (not Examiner)
+router.put('/:id', requireRole(...CANDIDATE_VIEW_EDIT_ROLES), [...idRule, ...updateEmployeeRules], employeeController.updateEmployee);
+router.patch('/:id/toggle-status', requireRole('admin'), idRule, employeeController.toggleEmployeeStatus);
+router.delete('/:id', requireRole('admin'), idRule, employeeController.deleteEmployee);
 
-// Candidate documents (multi-file base64 upload allowed when onboarding; deletion restricted)
-router.get('/:id/documents', idRule, employeeController.listDocuments);
-router.post('/:id/documents', idRule, employeeController.uploadDocuments);
-router.delete('/:id/documents/:docId', requireRole(...RECORD_MODIFY_ROLES), [
+// Candidate documents (hidden from Examiner; deletion restricted to Admin)
+router.get('/:id/documents', requireRole(...CANDIDATE_VIEW_EDIT_ROLES), idRule, employeeController.listDocuments);
+router.post('/:id/documents', requireRole(...CANDIDATE_VIEW_EDIT_ROLES), idRule, employeeController.uploadDocuments);
+router.delete('/:id/documents/:docId', requireRole('admin'), [
   param('id').isInt().withMessage('Valid candidate ID required.'),
   param('docId').isInt().withMessage('Valid document ID required.'),
   handleValidationErrors

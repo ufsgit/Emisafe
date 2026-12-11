@@ -1,4 +1,24 @@
 <div class="candidates-page">
+  @if (auth.isExaminer()) {
+  <!-- Examiner View: Only Add Candidate & Issue Certificate (no candidate table or browsing) -->
+  <div class="examiner-action-card">
+    <div class="examiner-action-icon">
+      <span class="material-symbols-outlined">person_add</span>
+    </div>
+    <h3>Candidate Onboarding</h3>
+    <p>Add a new candidate to the system or go directly to issue a certificate using an Emirates ID.</p>
+    <div class="examiner-action-buttons">
+      <button class="btn btn-primary" (click)="openCreateModal()">
+        <span class="material-symbols-outlined">person_add</span>
+        Add Candidate
+      </button>
+      <a routerLink="/admin/certificates" class="btn btn-outline">
+        <span class="material-symbols-outlined">add_task</span>
+        Issue Certificate
+      </a>
+    </div>
+  </div>
+  } @else {
   <!-- Filters & Search Toolbar -->
   <div class="toolbar-card">
     <div class="search-box">
@@ -97,10 +117,12 @@
                   <a [routerLink]="['/admin/candidates', emp.id]" class="action-btn" title="View details" (click)="$event.stopPropagation()">
                     <span class="material-symbols-outlined">visibility</span>
                   </a>
-                  @if (auth.canModifyRecords()) {
+                  @if (auth.canEditCandidates()) {
                     <button type="button" class="action-btn" (click)="openEditModal(emp); $event.stopPropagation()" title="Edit">
                       <span class="material-symbols-outlined">edit</span>
                     </button>
+                  }
+                  @if (auth.canDeleteCandidates()) {
                     <button 
                       type="button" 
                       class="action-btn" 
@@ -146,6 +168,7 @@
       </div>
     }
   </div>
+  }
 
   <!-- Create / Edit Candidate Modal -->
   @if (showModal()) {
@@ -316,6 +339,55 @@
                   class="form-control" 
                   placeholder="City, Emirate..."
                 />
+              </div>
+
+              <div class="form-section-label full-width">
+                <span class="material-symbols-outlined">folder_open</span>
+                Documents
+              </div>
+
+              <div class="form-group full-width">
+                <div class="doc-upload-row">
+                  <select [(ngModel)]="selectedDocType" name="candidate_doc_type" class="form-control doc-type-select">
+                    @for (t of docTypes; track t) {
+                      <option [value]="t">{{ t }}</option>
+                    }
+                  </select>
+
+                  <label class="file-picker-btn btn btn-outline btn-sm" for="candidate-modal-doc-input">
+                    <span class="material-symbols-outlined">attach_file</span>
+                    Add Documents
+                  </label>
+                  <input
+                    id="candidate-modal-doc-input"
+                    type="file"
+                    multiple
+                    class="visually-hidden-input"
+                    (change)="onDocFilesSelected($event)"
+                  />
+
+                  <span class="field-hint">
+                    @if (pendingDocs().length) {
+                      {{ pendingDocs().length }} file(s) attached
+                    } @else {
+                      Passport, Emirates ID, Photo, Other
+                    }
+                  </span>
+                </div>
+
+                @if (pendingDocs().length) {
+                  <ul class="pending-doc-list">
+                    @for (item of pendingDocs(); track $index; let i = $index) {
+                      <li>
+                        <span class="pending-doc-type">{{ item.doc_type }}</span>
+                        <span class="file-name" [title]="item.file.name">{{ item.file.name }}</span>
+                        <button type="button" class="file-remove" (click)="removePendingDoc(i)" title="Remove">
+                          <span class="material-symbols-outlined">close</span>
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
               </div>
             </div>
           </div>

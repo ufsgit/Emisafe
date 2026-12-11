@@ -1810,6 +1810,55 @@ html[data-theme="dark"] body .alternate-page .format-reference {
   }
 }
 
+html[data-theme="dark"] body .examiner-action-card {
+  background: #111827;
+  border-color: var(--border-color);
+
+  h3 {
+    color: #F8FAFC;
+  }
+
+  .examiner-action-icon {
+    background: rgba(99, 102, 241, 0.22);
+    color: #A5B4FC;
+  }
+}
+
+html[data-theme="dark"] body .sig-nav-btn {
+  background: #1E293B;
+  border-color: rgba(129, 140, 248, 0.35);
+  color: #E2E8F0;
+
+  .material-symbols-outlined {
+    color: #A5B4FC;
+  }
+
+  &:hover {
+    background: #273549;
+    border-color: #818CF8;
+  }
+}
+
+html[data-theme="dark"] body .sig-preview-box {
+  background: #0F172A;
+  border-color: rgba(148, 163, 184, 0.24);
+
+  .sig-preview-img {
+    background: #ffffff;
+    padding: 6px;
+    border-radius: 6px;
+  }
+}
+
+html[data-theme="dark"] body .sig-lock-note {
+  background: #1E293B;
+  color: #CBD5E1;
+
+  .material-symbols-outlined {
+    color: #A5B4FC;
+  }
+}
+
 /* Global Print & Reduced Motion Safeguards */
 @media print {
   html,

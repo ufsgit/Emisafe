@@ -6,7 +6,7 @@
 
       <!-- Brand -->
       <div class="nav-brand">
-        <a routerLink="/admin/dashboard" class="brand-link">
+        <a [routerLink]="authService.defaultRoute()" class="brand-link">
           <img src="/assets/logo/logo-white.svg" alt="EmiSafe" class="brand-logo" width="48" height="48" />
         </a>
 
@@ -82,7 +82,7 @@
                 <span class="dd-avatar">{{ (currentUser()?.name || 'A').charAt(0) | uppercase }}</span>
                 <div class="dd-id">
                   <span class="dd-name">{{ currentUser()?.name || 'Administrator' }}</span>
-                  <span class="dd-email">{{ currentUser()?.email || 'admin@gmail.com' }}</span>
+                  <span class="dd-email">{{ currentUser()?.username || 'admin' }}</span>
                   <span class="dd-role-pill">{{ roleLabel() }}</span>
                 </div>
               </div>
@@ -92,11 +92,13 @@
               <div class="dd-group">
                 <span class="dd-label">Quick Navigation</span>
 
-                <a routerLink="/admin/dashboard" class="dd-item" role="menuitem" style="--i:0" (click)="closeUserMenu()">
-                  <span class="material-symbols-outlined">space_dashboard</span>
-                  <span>Dashboard</span>
-                  <span class="material-symbols-outlined dd-arrow">arrow_forward</span>
-                </a>
+                @if (isAdmin()) {
+                  <a routerLink="/admin/dashboard" class="dd-item" role="menuitem" style="--i:0" (click)="closeUserMenu()">
+                    <span class="material-symbols-outlined">space_dashboard</span>
+                    <span>Dashboard</span>
+                    <span class="material-symbols-outlined dd-arrow">arrow_forward</span>
+                  </a>
+                }
 
                 <a routerLink="/admin/candidates" class="dd-item" role="menuitem" style="--i:1" (click)="closeUserMenu()">
                   <span class="material-symbols-outlined">badge</span>

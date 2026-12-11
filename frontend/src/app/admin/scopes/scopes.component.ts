@@ -46,14 +46,18 @@ export class ScopesComponent implements OnInit {
     'Signal Man',
     'Rigger Level 1',
     'Rigger Level 2',
-    'Forklift Operator',
-    'EOT Crane Operator',
-    'Mobile Crane Operator',
-    'Tower Crane Operator'
+    'Forklift Operations',
+    'EOT Crane Operations',
+    'Mobile Crane Operations',
+    'Tower Crane Operations'
   ];
 
-  /** Selected EIAC scope name from the 7 official options. */
+  /** Sentinel value for entering a custom EIAC scope manually. */
+  public readonly manualEiacValue = '__manual__';
+  /** Selected EIAC scope name (or manualEiacValue). */
   public selectedEiacScope = '';
+  /** Manual scope name when Other (Manual Entry) is chosen for EIAC. */
+  public manualEiacScope = '';
   /** Manual scope name for Non-EIAC. */
   public scopeName = '';
 
@@ -114,6 +118,7 @@ export class ScopesComponent implements OnInit {
   }
 
   onAccreditationChange(): void {
+    this.manualEiacScope = '';
     if (this.formData.accreditation_status === 'EIAC') {
       this.scopeName = '';
     } else {
@@ -129,6 +134,7 @@ export class ScopesComponent implements OnInit {
       is_active: 1
     };
     this.selectedEiacScope = '';
+    this.manualEiacScope = '';
     this.scopeName = '';
     this.showModal.set(true);
   }
@@ -145,10 +151,18 @@ export class ScopesComponent implements OnInit {
     };
 
     if (acc === 'EIAC') {
-      this.selectedEiacScope = ct.name || '';
+      const existingName = ct.name || '';
+      if (this.eiacScopeOptions.includes(existingName)) {
+        this.selectedEiacScope = existingName;
+        this.manualEiacScope = '';
+      } else {
+        this.selectedEiacScope = this.manualEiacValue;
+        this.manualEiacScope = existingName;
+      }
       this.scopeName = '';
     } else {
       this.selectedEiacScope = '';
+      this.manualEiacScope = '';
       this.scopeName = ct.name || '';
     }
 
@@ -169,10 +183,18 @@ export class ScopesComponent implements OnInit {
 
     let name = '';
     if (accreditation === 'EIAC') {
-      name = (this.selectedEiacScope || '').trim();
-      if (!name) {
-        this.modalError.set('Please select one of the 7 EIAC scopes.');
-        return;
+      if (this.selectedEiacScope === this.manualEiacValue) {
+        name = (this.manualEiacScope || '').trim();
+        if (!name) {
+          this.modalError.set('Please enter the EIAC scope name.');
+          return;
+        }
+      } else {
+        name = (this.selectedEiacScope || '').trim();
+        if (!name) {
+          this.modalError.set('Please select an EIAC scope or choose Other (Manual Entry).');
+          return;
+        }
       }
     } else {
       name = (this.scopeName || '').trim();

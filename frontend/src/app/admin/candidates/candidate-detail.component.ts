@@ -1,6 +1,5 @@
 import { Component, inject, OnInit, signal, computed } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { EmployeeService, Employee, EmployeeDocument } from '../../core/services/employee.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -15,7 +14,7 @@ interface CertificateGroup {
 @Component({
   selector: 'app-candidate-detail',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, DatePipe],
+  imports: [CommonModule, RouterModule, DatePipe],
   templateUrl: './candidate-detail.component.html',
   styleUrls: ['./candidate-detail.component.scss']
 })
@@ -29,12 +28,6 @@ export class CandidateDetailComponent implements OnInit {
   public certificates = signal<any[]>([]);
   public documents = signal<EmployeeDocument[]>([]);
   public isLoading = signal<boolean>(true);
-
-  // Document upload state
-  public docTypes = ['Passport', 'Emirates ID', 'Photo', 'Other'];
-  public docType = 'Passport';
-  public pendingFiles = signal<File[]>([]);
-  public isUploading = signal<boolean>(false);
 
   // Document delete state
   public showDocDeleteModal = signal<boolean>(false);
@@ -105,54 +98,8 @@ export class CandidateDetailComponent implements OnInit {
     });
   }
 
-  /** Multi-file input — collects the chosen files until Upload is pressed. */
-  onFilesSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    if (!input.files?.length) return;
-    this.pendingFiles.set(Array.from(input.files));
-    input.value = '';
-  }
-
-  removePendingFile(index: number): void {
-    this.pendingFiles.update(files => files.filter((_, i) => i !== index));
-  }
-
-  uploadDocuments(): void {
-    const emp = this.candidate();
-    const files = this.pendingFiles();
-    if (!emp || !files.length || this.isUploading()) return;
-
-    this.isUploading.set(true);
-
-    Promise.all(files.map(file => this.toBase64(file)))
-      .then(payload => {
-        const body = payload.map((dataBase64, i) => ({
-          doc_type: this.docType,
-          file_name: files[i].name,
-          dataBase64
-        }));
-
-        this.employeeService.uploadDocuments(emp.id, body).subscribe({
-          next: () => {
-            this.isUploading.set(false);
-            this.pendingFiles.set([]);
-            this.toast.success(`${body.length} document${body.length > 1 ? 's' : ''} uploaded.`);
-            this.loadDocuments(emp.id);
-          },
-          error: (err) => {
-            this.isUploading.set(false);
-            this.toast.error(err.error?.message || 'Failed to upload documents.');
-          }
-        });
-      })
-      .catch(() => {
-        this.isUploading.set(false);
-        this.toast.error('Could not read one of the selected files.');
-      });
-  }
-
   confirmDeleteDoc(doc: EmployeeDocument): void {
-    if (!this.auth.canModifyRecords()) return;
+    if (!this.auth.canDeleteCandidates()) return;
     this.selectedDoc.set(doc);
     this.showDocDeleteModal.set(true);
   }
@@ -198,14 +145,5 @@ export class CandidateDetailComponent implements OnInit {
       case 'photo': return 'photo_camera';
       default: return 'description';
     }
-  }
-
-  private toBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
   }
 }

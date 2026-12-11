@@ -31,8 +31,9 @@
         <tr>
           <th>Photo</th>
           <th>Name</th>
-          <th>Email</th>
+          <th>Username</th>
           <th>Role</th>
+          <th>Signature</th>
           <th>Status</th>
           <th>Created</th>
           <th>Actions</th>
@@ -54,12 +55,23 @@
             </div>
           </td>
           <td>
-            <div class="cell-truncate" [title]="user.email">{{ user.email }}</div>
+            <div class="cell-truncate font-mono" [title]="user.username">{{ user.username }}</div>
           </td>
           <td>
             <span class="role-chip" [ngClass]="'role-' + user.role">
               {{ roleLabel(user.role) }}
             </span>
+          </td>
+          <td>
+            @if (supportsSignature(user.role)) {
+              @if (user.signature) {
+              <img class="sig-thumb" [src]="user.signature" [alt]="user.name + ' signature'" />
+              } @else {
+              <span class="badge badge-inactive">Not set</span>
+              }
+            } @else {
+            <span class="text-muted">—</span>
+            }
           </td>
           <td>
             <span class="badge" [class.badge-active]="user.is_active" [class.badge-inactive]="!user.is_active">
@@ -71,6 +83,13 @@
           </td>
           <td>
             <div class="action-buttons">
+              @if (supportsSignature(user.role)) {
+              <button type="button" class="btn btn-outline btn-sm sig-row-btn" (click)="openSignatureModal(user)"
+                [title]="user.signature ? 'Edit Signature' : 'Add Signature'">
+                <span class="material-symbols-outlined">draw</span>
+                {{ user.signature ? 'Edit Signature' : 'Add Signature' }}
+              </button>
+              }
               <button type="button" class="action-btn" (click)="openEditModal(user)" title="Edit User">
                 <span class="material-symbols-outlined">edit</span>
               </button>
@@ -155,9 +174,9 @@
             </div>
 
             <div class="form-group">
-              <label>Email *</label>
-              <input type="email" [(ngModel)]="formData.email" name="email" required class="form-control"
-                placeholder="user@emisafe.ae" />
+              <label>Username *</label>
+              <input type="text" [(ngModel)]="formData.username" name="username" required class="form-control font-mono"
+                placeholder="e.g., examiner1" />
             </div>
 
             <div class="form-group">
@@ -227,6 +246,55 @@
           <span class="spinner"></span>
           } @else {
           {{ selectedUser()?.is_active ? 'Deactivate' : 'Activate' }}
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- Manage Signature Modal (Admin only, for Managers & Examiners) -->
+  @if (showSignatureModal()) {
+  <div class="modal-backdrop" (click)="closeSignatureModal()">
+    <div class="modal-card confirm-modal" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h3>{{ signatureTarget()?.signature ? 'Edit Signature' : 'Add Signature' }}</h3>
+        <button class="close-btn" (click)="closeSignatureModal()">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        @if (signatureError()) {
+        <div class="alert alert-danger">{{ signatureError() }}</div>
+        }
+        <p class="sig-modal-sub">
+          Signature for <strong>{{ signatureTarget()?.name }}</strong> ({{ roleLabel(signatureTarget()?.role || '') }})
+        </p>
+        <div class="sig-preview-box">
+          @if (signaturePreview()) {
+          <img [src]="signaturePreview()" alt="Signature preview" class="sig-preview-img" />
+          } @else {
+          <span class="text-muted">No signature uploaded yet</span>
+          }
+        </div>
+        <div class="photo-upload-row">
+          <label class="file-picker-btn btn btn-outline btn-sm" for="admin-user-sig-input">
+            <span class="material-symbols-outlined">upload</span>
+            {{ signaturePreview() ? 'Change Signature Image' : 'Choose Signature Image' }}
+          </label>
+          <input id="admin-user-sig-input" type="file" accept="image/png,image/jpeg,image/webp"
+            class="visually-hidden-input" (change)="onSignatureSelected($event)" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" (click)="closeSignatureModal()">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="!pendingSignature || isSavingSignature()"
+          (click)="saveSignature()">
+          @if (isSavingSignature()) {
+          <span class="spinner"></span>
+          <span>Saving...</span>
+          } @else {
+          <span>Save Signature</span>
           }
         </button>
       </div>

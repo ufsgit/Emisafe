@@ -75,18 +75,18 @@
         <!-- Login Form -->
         <form (ngSubmit)="onSubmit()" class="login-form">
           <div class="form-group">
-            <label for="email">Email</label>
+            <label for="username">Username</label>
             <div class="input-with-icon">
-              <span class="material-symbols-outlined input-icon">mail</span>
+              <span class="material-symbols-outlined input-icon">person</span>
               <input
-                type="email"
-                id="email"
-                name="email"
-                [(ngModel)]="email"
-                placeholder="admin@gmail.com"
+                type="text"
+                id="username"
+                name="username"
+                [(ngModel)]="username"
+                placeholder="admin"
                 class="form-control"
                 required
-                autocomplete="email"
+                autocomplete="username"
               />
             </div>
           </div>
@@ -116,7 +116,7 @@
           <button
             type="submit"
             class="btn btn-primary btn-block btn-signin"
-            [disabled]="isLoading() || !email.trim() || !password.trim()"
+            [disabled]="isLoading() || !username.trim() || !password.trim()"
           >
             @if (isLoading()) {
               <span class="spinner"></span>

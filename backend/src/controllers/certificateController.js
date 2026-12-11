@@ -1,7 +1,5 @@
-const path = require('path');
 const db = require('../config/db');
 const { computeCertificateValidity } = require('../services/validityService');
-const { saveBase64Upload, deleteUploadedFile } = require('../services/uploadService');
 const config = require('../config/env');
 
 /** Default 2-letter certificate code when the admin leaves the field empty. */
@@ -46,15 +44,27 @@ function buildCertificatePrefix(workOrder, code, issueDate) {
 }
 
 /**
- * Next sequence for a work order: highest existing trailing number + 1.
- * Single indexed lookup on certificates.work_order.
+ * Escapes SQL LIKE wildcards (%, _) and the escape character (!) so a
+ * certificate prefix is matched literally.
  */
-async function getNextSequenceForWorkOrder(workOrder) {
+function escapeLikePrefix(value) {
+  return String(value).replace(/[!%_]/g, '!$&');
+}
+
+/**
+ * Next sequence for a certificate prefix (WOR-yy/<work order>/<ddmm>-<CODE>-C):
+ * highest existing trailing numeric sequence for that exact prefix + 1.
+ * Resets to 1 (C1) whenever the work order, date, or examiner code changes.
+ * Uses the unique index on certificates.certificate_number via a prefix range scan.
+ */
+async function getNextSequenceForPrefix(prefix) {
+  const likePattern = `${escapeLikePrefix(prefix)}%`;
   const [rows] = await db.query(
-    `SELECT MAX(CAST(SUBSTRING_INDEX(certificate_number, '-C', -1) AS UNSIGNED)) AS max_sequence
+    `SELECT MAX(CAST(SUBSTRING(certificate_number, CHAR_LENGTH(?) + 1) AS UNSIGNED)) AS max_sequence
      FROM certificates
-     WHERE work_order = ?`,
-    [workOrder]
+     WHERE certificate_number LIKE ? ESCAPE '!'
+       AND SUBSTRING(certificate_number, CHAR_LENGTH(?) + 1) REGEXP '^[0-9]+$'`,
+    [prefix, likePattern, prefix]
   );
 
   const maxSequence = rows[0] && rows[0].max_sequence !== null ? Number(rows[0].max_sequence) : 0;
@@ -130,9 +140,9 @@ async function listCertificates(req, res, next) {
     // Select only the columns rendered on the Certificates page and Edit modal
     const [rows] = await db.query(
       `SELECT c.id, c.employee_id, c.certificate_type_id,
-              c.scope_name, c.accreditation_status, c.certificate_number,
+              c.scope_name, c.scope_remarks, c.accreditation_status, c.certificate_number,
               c.work_order, c.issue_date, c.expiry_date,
-              c.company_name, c.status, c.approval_status,
+              c.company_name, c.status, c.approval_status, c.issued_by,
               e.name AS employee_name, 
               e.emirates_id AS employee_emirates_id,
               e.photo AS employee_photo,
@@ -177,16 +187,26 @@ async function getCertificateById(req, res, next) {
     const { id } = req.params;
 
     const [rows] = await db.query(
-      `SELECT c.id, c.scope_name, c.accreditation_status,
-              c.certificate_number, c.issue_date, c.expiry_date,
-              c.company_name, c.status, c.approval_status,
+      `SELECT c.id, c.scope_name, c.scope_remarks, c.accreditation_status,
+              c.certificate_number, c.work_order, c.issue_date, c.expiry_date,
+              c.company_name, c.status, c.approval_status, c.issued_by, c.approved_by,
               e.name AS employee_name, 
               e.emirates_id AS employee_emirates_id,
               e.photo AS employee_photo,
-              ct.name AS certificate_type_name
+              e.gender AS employee_gender,
+              e.company AS employee_company,
+              ct.name AS certificate_type_name,
+              ex.name AS examiner_name,
+              ex.username AS examiner_username,
+              ex.signature AS examiner_signature,
+              mg.name AS manager_name,
+              mg.username AS manager_username,
+              mg.signature AS manager_signature
        FROM certificates c
        INNER JOIN employees e ON c.employee_id = e.id
        LEFT JOIN certificate_types ct ON c.certificate_type_id = ct.id
+       LEFT JOIN admins ex ON c.issued_by = ex.id
+       LEFT JOIN admins mg ON c.approved_by = mg.id
        WHERE c.id = ?`,
       [id]
     );
@@ -198,10 +218,33 @@ async function getCertificateById(req, res, next) {
       });
     }
 
+    const cert = rows[0];
+    if (cert.status === 'Withdrawn' || cert.status === 'Withheld') {
+      return res.status(403).json({
+        success: false,
+        message: `Certificate generation is not available for ${cert.status} records. Use Public Verification to check status.`
+      });
+    }
+
+    const isManager = req.admin && req.admin.role === 'certification_manager';
+    const canPreviewPending = req.admin && ['admin', 'certification_manager'].includes(req.admin.role);
+    if (cert.approval_status !== 'approved' && !canPreviewPending) {
+      return res.status(403).json({
+        success: false,
+        message: 'Certificate must be approved by a certification manager before viewing or printing.'
+      });
+    }
+
+    if (cert.approval_status !== 'approved' && isManager) {
+      cert.manager_name = cert.manager_name || req.admin.name;
+      cert.manager_username = cert.manager_username || req.admin.username || null;
+      cert.manager_signature = cert.manager_signature || req.admin.signature || null;
+    }
+
     return res.json({
       success: true,
       data: {
-        certificate: rows[0]
+        certificate: cert
       }
     });
   } catch (error) {
@@ -215,6 +258,7 @@ async function createCertificate(req, res, next) {
       employee_id,
       certificate_type_id,
       scope_name,
+      scope_remarks,
       accreditation_status,
       certificate_number,
       issue_date,
@@ -226,6 +270,8 @@ async function createCertificate(req, res, next) {
     } = req.body;
 
     const trimmedScope = scope_name ? String(scope_name).trim() : '';
+    const trimmedRemarks = scope_remarks ? String(scope_remarks).trim() : null;
+    const issuerId = req.admin ? req.admin.id : null;
     if (!trimmedScope) {
       return res.status(400).json({
         success: false,
@@ -287,7 +333,7 @@ async function createCertificate(req, res, next) {
     // number is ignored in that case.
     if (trimmedWorkOrder) {
       const prefix = buildCertificatePrefix(trimmedWorkOrder, trimmedCode, issue_date);
-      let sequence = await getNextSequenceForWorkOrder(trimmedWorkOrder);
+      let sequence = await getNextSequenceForPrefix(prefix);
 
       for (let attempt = 0; attempt < MAX_SEQUENCE_ATTEMPTS; attempt++) {
         const candidate = `${prefix}${sequence}`;
@@ -302,20 +348,22 @@ async function createCertificate(req, res, next) {
         try {
           const [result] = await db.query(
             `INSERT INTO certificates 
-              (employee_id, certificate_type_id, scope_name, accreditation_status, certificate_number,
-               issue_date, expiry_date, status, company_name, work_order, approval_status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+              (employee_id, certificate_type_id, scope_name, scope_remarks, accreditation_status, certificate_number,
+               issue_date, expiry_date, status, company_name, work_order, approval_status, issued_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
             [
               employee_id,
               typeId,
               trimmedScope,
+              trimmedRemarks,
               effectiveAccreditation,
               candidate,
               issue_date,
               expiry_date,
               status || 'Pass',
               company_name || null,
-              trimmedWorkOrder
+              trimmedWorkOrder,
+              issuerId
             ]
           );
 
@@ -365,20 +413,22 @@ async function createCertificate(req, res, next) {
 
     const [result] = await db.query(
       `INSERT INTO certificates 
-        (employee_id, certificate_type_id, scope_name, accreditation_status, certificate_number,
-         issue_date, expiry_date, status, company_name, work_order, approval_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        (employee_id, certificate_type_id, scope_name, scope_remarks, accreditation_status, certificate_number,
+         issue_date, expiry_date, status, company_name, work_order, approval_status, issued_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
       [
         employee_id,
         typeId,
         trimmedScope,
+        trimmedRemarks,
         effectiveAccreditation,
         finalNumber,
         issue_date,
         expiry_date,
         status || 'Pass',
         company_name || null,
-        null
+        null,
+        issuerId
       ]
     );
 
@@ -415,7 +465,7 @@ async function getNextCertificateNumber(req, res, next) {
     const issueDate = req.query.issue_date ? String(req.query.issue_date).trim() : '';
 
     const prefix = buildCertificatePrefix(workOrder, code, issueDate);
-    const sequence = await getNextSequenceForWorkOrder(workOrder);
+    const sequence = await getNextSequenceForPrefix(prefix);
     const certificateNumber = `${prefix}${sequence}`;
 
     return res.json({
@@ -443,6 +493,7 @@ async function updateCertificate(req, res, next) {
       employee_id,
       certificate_type_id,
       scope_name,
+      scope_remarks,
       accreditation_status,
       certificate_number,
       issue_date,
@@ -453,7 +504,7 @@ async function updateCertificate(req, res, next) {
     } = req.body;
 
     const [existing] = await db.query(
-      `SELECT id, employee_id, certificate_type_id, scope_name, accreditation_status,
+      `SELECT id, employee_id, certificate_type_id, scope_name, scope_remarks, accreditation_status,
               certificate_number, issue_date, expiry_date, status, company_name, work_order
        FROM certificates WHERE id = ?`,
       [id]
@@ -510,11 +561,15 @@ async function updateCertificate(req, res, next) {
       }
     }
 
+    const effectiveStatus = status || current.status;
+    const needsReapproval = ['Withdrawn', 'Withheld'].includes(effectiveStatus) && effectiveStatus !== current.status;
+
     await db.query(
       `UPDATE certificates SET
         employee_id = ?,
         certificate_type_id = ?,
         scope_name = ?,
+        scope_remarks = ?,
         accreditation_status = ?,
         certificate_number = ?,
         issue_date = ?,
@@ -522,6 +577,7 @@ async function updateCertificate(req, res, next) {
         status = ?,
         company_name = ?,
         work_order = ?
+        ${needsReapproval ? ", approval_status = 'pending', approved_by = NULL, approved_at = NULL" : ''}
        WHERE id = ?`,
       [
         employee_id || current.employee_id,
@@ -529,11 +585,14 @@ async function updateCertificate(req, res, next) {
         scope_name !== undefined && scope_name !== null && String(scope_name).trim()
           ? String(scope_name).trim()
           : current.scope_name,
+        scope_remarks !== undefined
+          ? (scope_remarks && String(scope_remarks).trim() ? String(scope_remarks).trim() : null)
+          : current.scope_remarks,
         effectiveAccreditation || null,
         (certificate_number || current.certificate_number).trim(),
         effectiveIssue,
         effectiveExpiry,
-        status || current.status,
+        effectiveStatus,
         company_name !== undefined ? (company_name || null) : current.company_name,
         work_order !== undefined
           ? (work_order ? String(work_order).trim() : null)
@@ -544,7 +603,9 @@ async function updateCertificate(req, res, next) {
 
     return res.json({
       success: true,
-      message: 'Certificate updated successfully.'
+      message: needsReapproval
+        ? 'Certificate updated and sent for manager approval.'
+        : 'Certificate updated successfully.'
     });
   } catch (error) {
     next(error);
@@ -625,117 +686,16 @@ async function deleteCertificate(req, res, next) {
   }
 }
 
-async function getCertificateFormat(req, res, next) {
-  try {
-    const [rows] = await db.query(
-      `SELECT id, file_name, file_path, mime_type, created_at
-       FROM certificate_formats
-       ORDER BY id DESC
-       LIMIT 1`
-    );
-    return res.json({
-      success: true,
-      data: {
-        format: rows.length > 0 ? rows[0] : null
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function uploadCertificateFormat(req, res, next) {
-  try {
-    const { file_name, mime_type, file_size, dataBase64, data } = req.body || {};
-    const payload = dataBase64 || data;
-
-    if (!payload || typeof payload !== 'string') {
-      return res.status(400).json({
-        success: false,
-        message: 'Raw certificate format file data (dataBase64) is required.'
-      });
-    }
-
-    const originalName = path.basename(String(file_name || 'certificate-format')).slice(0, 255) || 'certificate-format';
-    const filePath = saveBase64Upload(payload, 'formats', originalName);
-    if (!filePath) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid file data. Please upload a valid certificate format file.'
-      });
-    }
-
-    // Remove previous uploaded format files so the latest uploaded format is active
-    const [oldRows] = await db.query('SELECT id, file_path FROM certificate_formats');
-    for (const old of oldRows) {
-      if (old.file_path) deleteUploadedFile(old.file_path);
-    }
-    if (oldRows.length > 0) {
-      await db.query('DELETE FROM certificate_formats');
-    }
-
-    const uploadedBy = req.admin ? req.admin.id : null;
-    const uploadedByName = req.admin ? (req.admin.name || req.admin.email || 'Admin') : 'Admin';
-
-    const [result] = await db.query(
-      `INSERT INTO certificate_formats (file_name, file_path, mime_type, file_size, uploaded_by, uploaded_by_name)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        originalName,
-        filePath,
-        mime_type || null,
-        Number.isFinite(Number(file_size)) ? Number(file_size) : null,
-        uploadedBy,
-        uploadedByName
-      ]
-    );
-
-    const [rows] = await db.query(
-      `SELECT id, file_name, file_path, mime_type, created_at
-       FROM certificate_formats
-       WHERE id = ?`,
-      [result.insertId]
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: 'Raw certificate format uploaded successfully.',
-      data: {
-        format: rows[0]
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function deleteCertificateFormat(req, res, next) {
-  try {
-    const [rows] = await db.query('SELECT id, file_path FROM certificate_formats');
-    for (const row of rows) {
-      if (row.file_path) deleteUploadedFile(row.file_path);
-    }
-    await db.query('DELETE FROM certificate_formats');
-
-    return res.json({
-      success: true,
-      message: 'Reverted to demo certificate format.'
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
 module.exports = {
+  buildCertificatePrefix,
+  escapeLikePrefix,
+  getNextSequenceForPrefix,
   listCertificates,
   getCertificateById,
   createCertificate,
   updateCertificate,
   approveCertificate,
   deleteCertificate,
-  getNextCertificateNumber,
-  getCertificateFormat,
-  uploadCertificateFormat,
-  deleteCertificateFormat
+  getNextCertificateNumber
 };
 

@@ -49,6 +49,14 @@ export class UsersComponent implements OnInit {
   public photoPreview = signal<string>('');
   private pendingPhoto: string | null = null;
 
+  // Signature modal (Admin only, for Managers & Examiners)
+  public showSignatureModal = signal<boolean>(false);
+  public signatureTarget = signal<AppUser | null>(null);
+  public signaturePreview = signal<string>('');
+  public pendingSignature: string | null = null;
+  public signatureError = signal<string>('');
+  public isSavingSignature = signal<boolean>(false);
+
   public formData: UserPayload & { id?: number } = this.blankForm();
 
   private searchTimeout: any;
@@ -56,17 +64,21 @@ export class UsersComponent implements OnInit {
   ngOnInit(): void {
     if (!this.auth.isAdmin()) {
       this.toast.error('Administrator access required.');
-      this.router.navigate(['/admin/dashboard']);
+      this.router.navigate([this.auth.defaultRoute()]);
       return;
     }
     this.loadUsers();
+  }
+
+  supportsSignature(role?: string): boolean {
+    return role === 'certification_manager' || role === 'examiner';
   }
 
   private blankForm(): UserPayload & { id?: number } {
     return {
       id: undefined,
       name: '',
-      email: '',
+      username: '',
       password: '',
       role: 'examiner',
       is_active: 1
@@ -127,7 +139,7 @@ export class UsersComponent implements OnInit {
     this.formData = {
       id: user.id,
       name: user.name,
-      email: user.email,
+      username: user.username,
       password: '',
       role: user.role,
       is_active: user.is_active ? 1 : 0
@@ -173,7 +185,7 @@ export class UsersComponent implements OnInit {
   saveUser(): void {
     const payload: UserPayload = {
       name: (this.formData.name || '').trim(),
-      email: (this.formData.email || '').trim(),
+      username: (this.formData.username || '').trim().toLowerCase(),
       role: this.formData.role
     };
 
@@ -181,8 +193,12 @@ export class UsersComponent implements OnInit {
       this.modalError.set('Name is required.');
       return;
     }
-    if (!payload.email) {
-      this.modalError.set('Email is required.');
+    if (!payload.username) {
+      this.modalError.set('Username is required.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9._-]{2,64}$/.test(payload.username)) {
+      this.modalError.set('Username must be 2-64 characters (letters, numbers, ., _, -).');
       return;
     }
     if (!this.isEditing() && !(this.formData.password || '').trim()) {
@@ -269,6 +285,69 @@ export class UsersComponent implements OnInit {
         this.isToggling.set(false);
         this.closeConfirmModal();
         this.toast.error(err.error?.message || 'Failed to update user status.');
+      }
+    });
+  }
+
+  openSignatureModal(user: AppUser): void {
+    if (!this.supportsSignature(user.role)) return;
+    this.signatureTarget.set(user);
+    this.signaturePreview.set(user.signature || '');
+    this.pendingSignature = null;
+    this.signatureError.set('');
+    this.showSignatureModal.set(true);
+  }
+
+  closeSignatureModal(): void {
+    if (this.isSavingSignature()) return;
+    this.showSignatureModal.set(false);
+    this.signatureTarget.set(null);
+    this.pendingSignature = null;
+  }
+
+  onSignatureSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      this.signatureError.set('Signature must be an image file (PNG, JPG, or WEBP).');
+      input.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      this.signaturePreview.set(dataUrl);
+      this.pendingSignature = dataUrl;
+      this.signatureError.set('');
+    };
+    reader.onerror = () => {
+      this.signatureError.set('Could not read the selected signature file.');
+    };
+    reader.readAsDataURL(file);
+    input.value = '';
+  }
+
+  saveSignature(): void {
+    const target = this.signatureTarget();
+    if (!target || !this.pendingSignature || this.isSavingSignature()) return;
+
+    this.isSavingSignature.set(true);
+    this.signatureError.set('');
+    this.userService.updateUserSignature(target.id, this.pendingSignature).subscribe({
+      next: (res) => {
+        this.isSavingSignature.set(false);
+        this.showSignatureModal.set(false);
+        this.signatureTarget.set(null);
+        this.pendingSignature = null;
+        this.toast.success(res.message || 'Signature saved successfully.');
+        this.loadUsers();
+      },
+      error: (err) => {
+        this.isSavingSignature.set(false);
+        this.signatureError.set(err.error?.message || 'Failed to save signature.');
       }
     });
   }

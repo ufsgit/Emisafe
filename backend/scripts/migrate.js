@@ -184,6 +184,26 @@ async function col(conn, table, column, ddl) {
     }
   }
 
+  // ---------- v2: username login, signatures, scope_remarks, issued_by ----------
+  await col(conn, 'admins', 'username', 'username VARCHAR(100) NULL AFTER name');
+  await conn.query("UPDATE admins SET username = LOWER(SUBSTRING_INDEX(email, '@', 1)) WHERE (username IS NULL OR username = '') AND email IS NOT NULL");
+  await conn.query('ALTER TABLE admins MODIFY username VARCHAR(100) NOT NULL');
+  if (!(await hasIndex(conn, 'admins', 'uniq_admins_username'))) {
+    await conn.query('ALTER TABLE admins ADD UNIQUE KEY uniq_admins_username (username)');
+  }
+  await conn.query('ALTER TABLE admins MODIFY email VARCHAR(255) NULL DEFAULT NULL');
+  if (await hasIndex(conn, 'admins', 'email')) {
+    await conn.query('ALTER TABLE admins DROP INDEX email');
+  }
+  await col(conn, 'admins', 'signature', 'signature VARCHAR(255) NULL AFTER photo');
+
+  await col(conn, 'login_history', 'username', 'username VARCHAR(100) NULL AFTER name');
+  await conn.query("UPDATE login_history SET username = LOWER(SUBSTRING_INDEX(email, '@', 1)) WHERE (username IS NULL OR username = '') AND email IS NOT NULL");
+  await conn.query('ALTER TABLE login_history MODIFY email VARCHAR(255) NULL DEFAULT NULL');
+
+  await col(conn, 'certificates', 'scope_remarks', 'scope_remarks VARCHAR(255) NULL AFTER scope_name');
+  await col(conn, 'certificates', 'issued_by', 'issued_by INT UNSIGNED NULL AFTER approval_status');
+
   await conn.end();
   console.log('[migrate] done:\n' + (NOTES.length ? NOTES.map(n => '  ' + n).join('\n') : '  (nothing to change)'));
 })().catch(err => {

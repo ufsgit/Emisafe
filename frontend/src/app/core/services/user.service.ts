@@ -8,16 +8,17 @@ export type AppRole = 'admin' | 'certification_manager' | 'examiner' | 'technica
 export interface AppUser {
   id: number;
   name: string;
-  email: string;
+  username: string;
   role: AppRole | string;
   is_active: number | boolean;
   photo?: string | null;
+  signature?: string | null;
   created_at?: string;
 }
 
 export interface UserPayload {
   name?: string;
-  email?: string;
+  username?: string;
   password?: string;
   role?: AppRole | string;
   photo?: string | null;
@@ -47,5 +48,12 @@ export class UserService {
 
   updateUser(id: number, payload: UserPayload): Observable<{ success: boolean; message?: string }> {
     return this.http.patch<{ success: boolean; message?: string }>(`/api/users/${id}`, payload);
+  }
+
+  updateUserSignature(id: number, signature: string): Observable<{ success: boolean; message?: string; data?: { user: AppUser } }> {
+    return this.http.put<{ success: boolean; message?: string; data?: { user: AppUser } }>(
+      `/api/users/${id}/signature`,
+      { signature }
+    );
   }
 }

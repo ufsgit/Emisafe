@@ -2,7 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { CertificateService, CertificateItem, CertificateFormatItem } from '../../core/services/certificate.service';
+import { CertificateService, CertificateItem } from '../../core/services/certificate.service';
 import { EmployeeService, Employee } from '../../core/services/employee.service';
 import { CertificateTypeService, CertificateType } from '../../core/services/certificate-type.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -29,6 +29,7 @@ export class CertificatesComponent implements OnInit {
   public typesList = signal<CertificateType[]>([]);
   public activeTypesList = signal<CertificateType[]>([]);
   public eiacTypesList = signal<CertificateType[]>([]);
+  public nonEiacTypesList = signal<CertificateType[]>([]);
 
   public totalCount = signal<number>(0);
   public currentPage = signal<number>(1);
@@ -69,21 +70,23 @@ export class CertificatesComponent implements OnInit {
   public selectedCert = signal<CertificateItem | null>(null);
   public isDeleting = signal<boolean>(false);
 
-  // Raw Certificate Format (Admin upload provision / Demo fallback)
-  public activeFormat = signal<CertificateFormatItem | null>(null);
-  public isUploadingFormat = signal<boolean>(false);
-  public isRemovingFormat = signal<boolean>(false);
-
   public accreditationOptions = ['EIAC', 'Non-EIAC'];
   public statusOptions = ['Pass', 'Fail', 'Withdrawn', 'Withheld'];
-  public scopeOtherValue = 'other';
 
   public formData: any = this.blankForm();
 
   private searchTimeout: any;
   private numberPreviewTimeout: any;
+  private numberPreviewRequestId = 0;
+  private editingLegacyScopeName = '';
 
   ngOnInit(): void {
+    this.loadDropdownData();
+
+    if (this.auth.isExaminer()) {
+      return;
+    }
+
     // Check query params (e.g. from dashboard or candidate detail)
     this.route.queryParams.subscribe(params => {
       if (params['approval'] === 'pending' && this.auth.isManager()) {
@@ -100,82 +103,7 @@ export class CertificatesComponent implements OnInit {
       this.loadCertificates();
     });
 
-    this.loadDropdownData();
     this.loadPendingCount();
-    this.loadCertificateFormat();
-  }
-
-  loadCertificateFormat(): void {
-    this.certService.getCertificateFormat().subscribe({
-      next: (res) => {
-        if (res.success) {
-          this.activeFormat.set(res.data?.format || null);
-        }
-      },
-      error: () => {}
-    });
-  }
-
-  onFormatFileSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input?.files?.[0];
-    if (!file) return;
-
-    if (file.size > 15 * 1024 * 1024) {
-      this.toast.error('Format file must be 15 MB or smaller.');
-      input.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    this.isUploadingFormat.set(true);
-    reader.onload = () => {
-      const dataBase64 = typeof reader.result === 'string' ? reader.result : '';
-      this.certService
-        .uploadCertificateFormat({
-          file_name: file.name,
-          mime_type: file.type || undefined,
-          file_size: file.size,
-          dataBase64
-        })
-        .subscribe({
-          next: (res) => {
-            this.isUploadingFormat.set(false);
-            input.value = '';
-            if (res.success && res.data?.format) {
-              this.activeFormat.set(res.data.format);
-            }
-            this.toast.success(res.message || 'Raw certificate format uploaded.');
-          },
-          error: (err) => {
-            this.isUploadingFormat.set(false);
-            input.value = '';
-            this.toast.error(err.error?.message || 'Failed to upload certificate format.');
-          }
-        });
-    };
-    reader.onerror = () => {
-      this.isUploadingFormat.set(false);
-      input.value = '';
-      this.toast.error('Could not read the selected file.');
-    };
-    reader.readAsDataURL(file);
-  }
-
-  resetToDemoFormat(): void {
-    if (this.isRemovingFormat()) return;
-    this.isRemovingFormat.set(true);
-    this.certService.deleteCertificateFormat().subscribe({
-      next: (res) => {
-        this.isRemovingFormat.set(false);
-        this.activeFormat.set(null);
-        this.toast.success(res.message || 'Reverted to demo certificate format.');
-      },
-      error: (err) => {
-        this.isRemovingFormat.set(false);
-        this.toast.error(err.error?.message || 'Failed to reset certificate format.');
-      }
-    });
   }
 
   private blankForm(): any {
@@ -185,7 +113,7 @@ export class CertificatesComponent implements OnInit {
       emirates_id: '',
       company_name: '',
       certificate_type_id: null as number | null,
-      scope_manual: '',
+      scope_remarks: '',
       accreditation_status: 'EIAC',
       certificate_number: '',
       work_order: '',
@@ -204,12 +132,14 @@ export class CertificatesComponent implements OnInit {
           const active = res.data.certificateTypes.filter(t => t.is_active);
           this.activeTypesList.set(active);
           this.eiacTypesList.set(active.filter(t => t.accreditation_status === 'EIAC'));
+          this.nonEiacTypesList.set(active.filter(t => t.accreditation_status === 'Non-EIAC'));
         }
       }
     });
   }
 
   private ensureEmployeesLoaded(): void {
+    if (this.auth.isExaminer()) return;
     if (this.employeesList().length > 0) return;
     this.employeeService.getEmployees({ limit: 100 }).subscribe({
       next: (res) => {
@@ -328,19 +258,20 @@ export class CertificatesComponent implements OnInit {
     });
   }
 
-  /** 4. Switching between EIAC (dropdown of 7 scopes) and Non-EIAC (manual input). */
+  /** 4. Switching between EIAC and Non-EIAC resets the scope selection cleanly. */
   onAccreditationChange(): void {
-    if (this.formData.accreditation_status === 'EIAC') {
-      this.formData.scope_manual = '';
-    } else {
-      this.formData.certificate_type_id = null;
+    this.formData.certificate_type_id = null;
+    this.editingLegacyScopeName = '';
+    if (this.formData.accreditation_status !== 'EIAC') {
+      this.formData.scope_remarks = '';
     }
   }
 
   openCreateModal(): void {
-    if (!this.auth.canManageCertificates()) return;
+    if (!this.auth.canIssueCertificates()) return;
     this.ensureEmployeesLoaded();
     this.isEditing.set(false);
+    this.editingLegacyScopeName = '';
     this.modalError.set('');
     this.issuedResult.set(null);
     this.generatedNumber.set('');
@@ -357,8 +288,8 @@ export class CertificatesComponent implements OnInit {
       expiry_date: nextYearStr
     };
 
-    // Prefill from the candidate filter / detail link when available
-    if (this.formData.employee_id) {
+    // Prefill from the candidate filter / detail link when available (skipped for examiner list)
+    if (this.formData.employee_id && !this.auth.isExaminer()) {
       const emp = this.employeesList().find(e => e.id === this.formData.employee_id);
       if (emp) {
         this.formData.emirates_id = emp.emirates_id || '';
@@ -396,9 +327,10 @@ export class CertificatesComponent implements OnInit {
     this.modalError.set('');
     this.issuedResult.set(null);
 
-    const isEiac = (cert.accreditation_status || 'EIAC') === 'EIAC';
-    const hasEiacScope = isEiac && !!cert.certificate_type_id &&
-      this.eiacTypesList().some(t => t.id === cert.certificate_type_id);
+    const acc = cert.accreditation_status || 'EIAC';
+    this.editingLegacyScopeName = cert.certificate_type_id == null
+      ? (cert.scope_name || cert.certificate_type_name || '')
+      : '';
 
     this.formData = {
       ...this.blankForm(),
@@ -406,12 +338,12 @@ export class CertificatesComponent implements OnInit {
       employee_id: cert.employee_id,
       emirates_id: cert.employee_emirates_id || '',
       company_name: cert.company_name || '',
-      accreditation_status: hasEiacScope ? 'EIAC' : (cert.accreditation_status || 'Non-EIAC'),
-      certificate_type_id: hasEiacScope ? cert.certificate_type_id : null,
-      scope_manual: hasEiacScope ? '' : (cert.scope_name || cert.certificate_type_name || ''),
+      accreditation_status: acc,
+      certificate_type_id: cert.certificate_type_id ?? null,
+      scope_remarks: cert.scope_remarks || '',
       certificate_number: cert.certificate_number,
       work_order: cert.work_order || '',
-      code: 'GT',
+      code: this.extractCodeFromCertificateNumber(cert.certificate_number),
       issue_date: cert.issue_date ? cert.issue_date.substring(0, 10) : '',
       expiry_date: cert.expiry_date ? cert.expiry_date.substring(0, 10) : '',
       status: cert.status
@@ -427,6 +359,11 @@ export class CertificatesComponent implements OnInit {
     this.showModal.set(true);
   }
 
+  private extractCodeFromCertificateNumber(certificateNumber?: string | null): string {
+    const match = /-([^-]+)-C\d+$/i.exec(String(certificateNumber || '').trim());
+    return match ? match[1].toUpperCase() : 'GT';
+  }
+
   /** Work order / code / issue date changed — refresh the number preview. */
   onNumberInputChange(): void {
     clearTimeout(this.numberPreviewTimeout);
@@ -435,6 +372,8 @@ export class CertificatesComponent implements OnInit {
 
   /** Live preview of the certificate number the server would generate. */
   refreshNumberPreview(): void {
+    const requestId = ++this.numberPreviewRequestId;
+
     if (this.isEditing()) {
       this.generatedNumber.set(this.formData.certificate_number || '');
       return;
@@ -454,10 +393,12 @@ export class CertificatesComponent implements OnInit {
       issue_date: this.formData.issue_date || ''
     }).subscribe({
       next: (res) => {
+        if (requestId !== this.numberPreviewRequestId) return;
         this.isPreviewingNumber.set(false);
         this.generatedNumber.set(res?.certificate_number || '');
       },
       error: () => {
+        if (requestId !== this.numberPreviewRequestId) return;
         // The preview never blocks typing — the server generates the final number.
         this.isPreviewingNumber.set(false);
         this.generatedNumber.set('');
@@ -474,8 +415,10 @@ export class CertificatesComponent implements OnInit {
   closeResultPanel(): void {
     this.showModal.set(false);
     this.issuedResult.set(null);
-    this.loadCertificates();
-    this.loadPendingCount();
+    if (!this.auth.isExaminer()) {
+      this.loadCertificates();
+      this.loadPendingCount();
+    }
   }
 
   statusBadgeClass(status?: string): string {
@@ -492,7 +435,8 @@ export class CertificatesComponent implements OnInit {
   }
 
   saveCertificate(): void {
-    if (!this.auth.canManageCertificates()) return;
+    if (this.isEditing() && !this.auth.canManageCertificates()) return;
+    if (!this.isEditing() && !this.auth.canIssueCertificates()) return;
     if (!this.isEditing() && !this.formData.employee_id) {
       this.modalError.set('Search for a candidate by Emirates ID first.');
       return;
@@ -508,14 +452,16 @@ export class CertificatesComponent implements OnInit {
     }
 
     const isNonEiac = this.formData.accreditation_status === 'Non-EIAC';
+    const useLegacyScope = this.isEditing()
+      && (this.formData.certificate_type_id === null || this.formData.certificate_type_id === undefined)
+      && !!this.editingLegacyScopeName;
 
-    if (isNonEiac) {
-      if (!this.formData.scope_manual || !this.formData.scope_manual.trim()) {
-        this.modalError.set('Please enter the Non-EIAC certification scope.');
-        return;
-      }
-    } else if (this.formData.certificate_type_id === null || this.formData.certificate_type_id === undefined) {
-      this.modalError.set('Please select an EIAC certification scope.');
+    if (!useLegacyScope && (this.formData.certificate_type_id === null || this.formData.certificate_type_id === undefined)) {
+      this.modalError.set(
+        isNonEiac
+          ? 'Please select a Non-EIAC certification scope (add scopes on the Scopes page).'
+          : 'Please select an EIAC certification scope.'
+      );
       return;
     }
 
@@ -531,6 +477,10 @@ export class CertificatesComponent implements OnInit {
       this.modalError.set('Work Order is required.');
       return;
     }
+    if (!this.isEditing() && !(this.formData.code || '').trim()) {
+      this.modalError.set('Code is required.');
+      return;
+    }
     if (!this.formData.issue_date || !this.formData.expiry_date) {
       this.modalError.set('Both issue date and expiry date are required.');
       return;
@@ -540,12 +490,17 @@ export class CertificatesComponent implements OnInit {
       return;
     }
 
-    const selectedScope = this.eiacTypesList().find(t => t.id === Number(this.formData.certificate_type_id))
-      || this.typesList().find(t => t.id === Number(this.formData.certificate_type_id));
+    const selectedScope = useLegacyScope
+      ? null
+      : (this.activeTypesList().find(t => t.id === Number(this.formData.certificate_type_id))
+        || this.typesList().find(t => t.id === Number(this.formData.certificate_type_id)));
     const payload: any = {
       employee_id: this.formData.employee_id,
-      certificate_type_id: isNonEiac ? null : Number(this.formData.certificate_type_id),
-      scope_name: isNonEiac ? this.formData.scope_manual.trim() : (selectedScope?.name || ''),
+      certificate_type_id: useLegacyScope ? null : Number(this.formData.certificate_type_id),
+      scope_name: useLegacyScope ? this.editingLegacyScopeName : (selectedScope?.name || ''),
+      scope_remarks: !isNonEiac && this.formData.scope_remarks
+        ? String(this.formData.scope_remarks).trim()
+        : null,
       accreditation_status: this.formData.accreditation_status,
       work_order: (this.formData.work_order || '').trim(),
       code: (this.formData.code || '').trim().toUpperCase(),
@@ -587,8 +542,10 @@ export class CertificatesComponent implements OnInit {
             number: issuedNumber
           });
           this.toast.success('Certificate issued — pending approval.');
-          this.loadCertificates();
-          this.loadPendingCount();
+          if (!this.auth.isExaminer()) {
+            this.loadCertificates();
+            this.loadPendingCount();
+          }
         },
         error: (err) => {
           this.isSaving.set(false);
@@ -598,10 +555,10 @@ export class CertificatesComponent implements OnInit {
     }
   }
 
-  /** Approval is only offered to certification managers. */
+  /** Approval is offered to System Administrators and Certification Managers. */
   approveCert(cert: CertificateItem, event?: Event): void {
     event?.stopPropagation();
-    if (!this.auth.isManager()) return;
+    if (!this.auth.canApproveCertificates()) return;
 
     this.certService.approveCertificate(cert.id).subscribe({
       next: () => {

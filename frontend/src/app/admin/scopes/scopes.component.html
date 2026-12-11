@@ -131,7 +131,7 @@
             </div>
 
             @if (formData.accreditation_status === 'EIAC') {
-            <!-- EIAC → choose one of the 7 official EIAC scopes -->
+            <!-- EIAC → choose one of the 7 official EIAC scopes or enter a custom one -->
             <div class="form-group">
               <label>Scope *</label>
               <select [(ngModel)]="selectedEiacScope" name="scope_select" required class="form-control">
@@ -139,8 +139,16 @@
                 @for (s of eiacScopeOptions; track s) {
                 <option [value]="s">{{ s }}</option>
                 }
+                <option [value]="manualEiacValue">Other (Manual Entry)</option>
               </select>
             </div>
+            @if (selectedEiacScope === manualEiacValue) {
+            <div class="form-group full-width">
+              <label>EIAC Scope (Manual) *</label>
+              <input type="text" [(ngModel)]="manualEiacScope" name="manual_eiac_scope" required class="form-control"
+                placeholder="Enter custom EIAC certification scope..." />
+            </div>
+            }
             } @else {
             <!-- Non-EIAC → manual input field to enter any other option -->
             <div class="form-group full-width">

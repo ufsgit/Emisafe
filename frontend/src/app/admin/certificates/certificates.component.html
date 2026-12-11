@@ -1,4 +1,24 @@
 <div class="certificates-page">
+  @if (auth.isExaminer()) {
+  <!-- Examiner View: Only Issue Certificate (no certificate list/data visible) -->
+  <div class="examiner-action-card">
+    <div class="examiner-action-icon">
+      <span class="material-symbols-outlined">add_task</span>
+    </div>
+    <h3>Issue Certificate</h3>
+    <p>Search a candidate by Emirates ID and submit a new certificate for Certification Manager approval.</p>
+    <div class="examiner-action-buttons">
+      <button class="btn btn-primary" (click)="openCreateModal()">
+        <span class="material-symbols-outlined">add_task</span>
+        Issue Certificate
+      </button>
+      <a routerLink="/admin/candidates" class="btn btn-outline">
+        <span class="material-symbols-outlined">person_add</span>
+        Add Candidate
+      </a>
+    </div>
+  </div>
+  } @else {
   <!-- Validity Tabs: All, Valid, Expiring Soon, Expired, Pending Approval -->
   <div class="tabs-nav">
     <button class="tab-btn" [class.active]="validityTab === 'all'" (click)="setValidityTab('all')">
@@ -61,62 +81,12 @@
       </div>
     </div>
 
-    @if (auth.canManageCertificates()) {
+    @if (auth.canIssueCertificates()) {
     <button class="btn btn-primary" (click)="openCreateModal()">
       <span class="material-symbols-outlined">add_task</span>
       Issue Certificate
     </button>
     }
-  </div>
-
-  <!-- Certificate Format Bar (Demo Format vs Uploaded Raw Client Format) -->
-  <div class="format-bar-card">
-    <div class="format-bar-info">
-      <span class="material-symbols-outlined format-icon">description</span>
-      @if (activeFormat(); as fmt) {
-      <div class="format-text">
-        <span class="badge badge-valid">Client Format Active</span>
-        <strong class="format-filename">{{ fmt.file_name }}</strong>
-        <span class="text-muted text-xs">
-          (Uploaded {{ fmt.created_at | date:'dd MMM yyyy' }})
-        </span>
-      </div>
-      } @else {
-      <div class="format-text">
-        <span class="badge badge-expiring">Demo Format Active</span>
-        <span>Using the default demo certificate format until the client format is uploaded.</span>
-      </div>
-      }
-    </div>
-
-    <div class="format-bar-actions">
-      @if (activeFormat(); as fmt) {
-      <a [href]="fmt.file_path" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-        <span class="material-symbols-outlined">open_in_new</span>
-        View Raw Format
-      </a>
-      }
-      @if (auth.isAdmin()) {
-      <label class="btn btn-outline btn-sm format-upload-btn" for="raw-cert-format-input">
-        @if (isUploadingFormat()) {
-        <span class="spinner"></span>
-        <span>Uploading...</span>
-        } @else {
-        <span class="material-symbols-outlined">upload_file</span>
-        <span>{{ activeFormat() ? 'Replace Raw Format' : 'Upload Raw Certificate Format' }}</span>
-        }
-      </label>
-      <input id="raw-cert-format-input" type="file" accept="image/*,.pdf,.doc,.docx,.html,.svg"
-        class="visually-hidden-input" [disabled]="isUploadingFormat()" (change)="onFormatFileSelected($event)" />
-      @if (activeFormat()) {
-      <button type="button" class="btn btn-outline btn-sm" (click)="resetToDemoFormat()" [disabled]="isRemovingFormat()"
-        title="Revert to Demo Certificate Format">
-        <span class="material-symbols-outlined">restart_alt</span>
-        Use Demo Format
-      </button>
-      }
-      }
-    </div>
   </div>
 
   <!-- Table -->
@@ -190,15 +160,25 @@
           </td>
           <td>
             <div class="action-buttons">
+              @if ((cert.status === 'Pass' || cert.status === 'Fail') && (cert.approval_status === 'approved' || auth.canApproveCertificates())) {
               <a [routerLink]="['/admin/certificates', cert.id, 'print']" target="_blank" class="action-btn"
-                title="Certificate (Standard Format)">
+                [title]="cert.status === 'Fail' ? 'Assessment Report (PDF)' : 'Certificate (PDF Format)'">
                 <span class="material-symbols-outlined">print</span>
               </a>
+              }
+              @if (cert.approval_status === 'approved' && cert.status === 'Pass') {
               <a [routerLink]="['/admin/certificates', cert.id, 'alternate']" target="_blank" class="action-btn"
-                title="Alternate Format">
+                title="Candidate Card">
                 <span class="material-symbols-outlined">badge</span>
               </a>
-              @if (auth.isManager() && cert.approval_status !== 'approved') {
+              }
+              @if (cert.approval_status === 'approved' && (cert.status === 'Withdrawn' || cert.status === 'Withheld')) {
+              <a [routerLink]="['/']" [queryParams]="{ certificate: cert.certificate_number }" target="_blank"
+                class="action-btn" title="Public Verification">
+                <span class="material-symbols-outlined">open_in_new</span>
+              </a>
+              }
+              @if (auth.canApproveCertificates() && cert.approval_status !== 'approved') {
               <button type="button" class="action-btn action-approve" (click)="approveCert(cert, $event)"
                 title="Approve">
                 <span class="material-symbols-outlined">how_to_reg</span>
@@ -237,6 +217,7 @@
     </div>
     }
   </div>
+  }
 
   <!-- Create / Edit Certificate Modal -->
   @if (showModal()) {
@@ -257,19 +238,7 @@
         </div>
         <h4>Certificate issued</h4>
         <p class="result-number font-mono">{{ issued.number }}</p>
-        <p class="result-note">Sent for approval — a certification manager must approve it before it is published.</p>
-        @if (issued.id) {
-        <div class="result-actions">
-          <a class="btn btn-primary" [routerLink]="['/admin/certificates', issued.id, 'print']" target="_blank">
-            <span class="material-symbols-outlined">print</span>
-            Certificate (PDF Format)
-          </a>
-          <a class="btn btn-outline" [routerLink]="['/admin/certificates', issued.id, 'alternate']" target="_blank">
-            <span class="material-symbols-outlined">badge</span>
-            Alternate Format
-          </a>
-        </div>
-        }
+        <p class="result-note">Sent for approval — certificate and card generation will be available after Certification Manager approval.</p>
         <div class="result-footer">
           <button type="button" class="btn btn-outline" (click)="closeResultPanel()">Close</button>
         </div>
@@ -366,7 +335,7 @@
               </select>
             </div>
 
-            <!-- 5. Certification Scope: If EIAC -> 7 EIAC scopes dropdown; If Non-EIAC -> manual input -->
+            <!-- 5. Certification Scope: Dropdown for both EIAC and Non-EIAC; EIAC includes a manual details box -->
             @if (formData.accreditation_status === 'EIAC') {
             <div class="form-group">
               <label>Certification Scope *</label>
@@ -380,9 +349,17 @@
             </div>
             } @else {
             <div class="form-group">
-              <label>Certification Scope (Manual) *</label>
-              <input type="text" [(ngModel)]="formData.scope_manual" name="scope_manual" required class="form-control"
-                placeholder="Enter Non-EIAC certification scope..." />
+              <label>Certification Scope *</label>
+              <select [(ngModel)]="formData.certificate_type_id" name="certificate_type_id" required
+                class="form-control">
+                <option [ngValue]="null">-- Select Non-EIAC Scope --</option>
+                @for (ct of nonEiacTypesList(); track ct.id) {
+                <option [ngValue]="ct.id">{{ ct.name }}</option>
+                }
+              </select>
+              @if (nonEiacTypesList().length === 0) {
+              <span class="field-helper">No Non-EIAC scopes found. Add them on the Scopes page first.</span>
+              }
             </div>
             }
 
@@ -395,6 +372,14 @@
                 }
               </select>
             </div>
+
+            @if (formData.accreditation_status === 'EIAC') {
+            <div class="form-group full-width">
+              <label>Scope Specification / Manual Entry</label>
+              <input type="text" [(ngModel)]="formData.scope_remarks" name="scope_remarks" maxlength="255"
+                class="form-control" placeholder="e.g., Equipment capacity, model, or specific remarks..." />
+            </div>
+            }
 
             <!-- 7. Work Order + Code (certificate number is generated on the server) -->
             <div class="form-group">
@@ -416,8 +401,7 @@
                 placeholder="WOR-yy/xxxx/ddmm-xx-Cz" />
               @if (!isEditing()) {
               <span class="field-helper">
-                Generated automatically — the sequence continues within the work order and restarts at C1 for a new
-                work order.
+                Generated automatically — restarts at C1 whenever the work order, date, or examiner code changes.
               </span>
               } @else {
               <span class="field-helper">Issued certificates keep the number they were issued with.</span>
@@ -428,7 +412,7 @@
             <div class="form-group">
               <label>Issue Date *</label>
               <input type="date" [(ngModel)]="formData.issue_date" name="issue_date" required class="form-control"
-                (change)="onNumberInputChange()" />
+                (ngModelChange)="onNumberInputChange()" />
             </div>
 
             <div class="form-group">

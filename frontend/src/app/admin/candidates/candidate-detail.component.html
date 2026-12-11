@@ -45,7 +45,7 @@
             <p class="prev-company">Previous company: <strong>{{ emp.previous_company }}</strong></p>
           }
         </div>
-        @if (auth.canManageCertificates()) {
+        @if (auth.canIssueCertificates()) {
           <div class="profile-actions">
             <a [routerLink]="['/admin/certificates']" [queryParams]="{ employee_id: emp.id }" class="btn btn-primary btn-sm">
               <span class="material-symbols-outlined">add</span>
@@ -101,63 +101,6 @@
         </div>
       </div>
 
-      <div class="doc-upload-row">
-        <select [(ngModel)]="docType" class="form-control doc-type-select">
-          @for (t of docTypes; track t) {
-            <option [value]="t">{{ t }}</option>
-          }
-        </select>
-
-        <label class="btn btn-outline btn-sm file-picker-btn" for="candidate-doc-input">
-          <span class="material-symbols-outlined">attach_file</span>
-          Choose files
-        </label>
-        <input
-          id="candidate-doc-input"
-          type="file"
-          multiple
-          class="visually-hidden-input"
-          (change)="onFilesSelected($event)"
-        />
-
-        <span class="field-hint">
-          @if (pendingFiles().length) {
-            {{ pendingFiles().length }} file(s) selected
-          } @else {
-            No files selected
-          }
-        </span>
-
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          (click)="uploadDocuments()"
-          [disabled]="!pendingFiles().length || isUploading()"
-        >
-          @if (isUploading()) {
-            <span class="spinner"></span>
-            <span>Uploading...</span>
-          } @else {
-            <span class="material-symbols-outlined">upload</span>
-            <span>Upload</span>
-          }
-        </button>
-      </div>
-
-      @if (pendingFiles().length) {
-        <ul class="pending-file-list">
-          @for (f of pendingFiles(); track f.name; let i = $index) {
-            <li>
-              <span class="material-symbols-outlined">description</span>
-              <span class="file-name" [title]="f.name">{{ f.name }}</span>
-              <button type="button" class="file-remove" (click)="removePendingFile(i)" title="Remove">
-                <span class="material-symbols-outlined">close</span>
-              </button>
-            </li>
-          }
-        </ul>
-      }
-
       <div class="docs-grid">
         <!-- The candidate photo itself -->
         @if (candidate()?.photo) {
@@ -184,7 +127,7 @@
               <a class="action-btn" [href]="docUrl(doc.file_path)" target="_blank" rel="noopener" title="View document">
                 <span class="material-symbols-outlined">visibility</span>
               </a>
-              @if (auth.canModifyRecords()) {
+              @if (auth.canDeleteCandidates()) {
                 <button type="button" class="action-btn action-btn-delete" (click)="confirmDeleteDoc(doc)" title="Delete document">
                   <span class="material-symbols-outlined">delete</span>
                 </button>
@@ -265,10 +208,14 @@
                         </span>
                       </td>
                       <td>
-                        <a [routerLink]="['/']" [queryParams]="{ certificate: cert.certificate_number }" target="_blank" class="btn btn-outline btn-sm">
-                          <span class="material-symbols-outlined">open_in_new</span>
-                          Verify
-                        </a>
+                        @if (cert.approval_status === 'approved') {
+                          <a [routerLink]="['/']" [queryParams]="{ certificate: cert.certificate_number }" target="_blank" class="btn btn-outline btn-sm">
+                            <span class="material-symbols-outlined">open_in_new</span>
+                            Verify
+                          </a>
+                        } @else {
+                          <span class="badge badge-expiring">Pending</span>
+                        }
                       </td>
                     </tr>
                   }

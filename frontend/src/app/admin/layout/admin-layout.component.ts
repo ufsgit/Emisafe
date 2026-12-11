@@ -20,7 +20,7 @@ interface NavItem {
   styleUrls: ['./admin-layout.component.scss']
 })
 export class AdminLayoutComponent {
-  private authService = inject(AuthService);
+  public authService = inject(AuthService);
   private host = inject(ElementRef);
   public theme = inject(ThemeService);
 
@@ -42,23 +42,33 @@ export class AdminLayoutComponent {
     return raw;
   });
 
-  /** Navigation items in the top bar. */
+  /** Navigation items in the top bar (strictly role-scoped). */
   public navItems = computed<NavItem[]>(() => {
-    const items: NavItem[] = [
-      { label: 'Dashboard', icon: 'space_dashboard', link: '/admin/dashboard', exact: true },
-      { label: 'Candidates', icon: 'badge', link: '/admin/candidates' },
-      { label: 'Certificates', icon: 'verified', link: '/admin/certificates' },
-      { label: 'Scopes', icon: 'category', link: '/admin/scopes' },
-      { label: 'Reports', icon: 'analytics', link: '/admin/reports' }
-    ];
-
     if (this.authService.isAdmin()) {
-      items.push({ label: 'Certificate Format', icon: 'description', link: '/admin/certificate-format' });
-      items.push({ label: 'Users', icon: 'group', link: '/admin/users' });
-      items.push({ label: 'Login History', icon: 'history', link: '/admin/login-history' });
+      return [
+        { label: 'Dashboard', icon: 'space_dashboard', link: '/admin/dashboard', exact: true },
+        { label: 'Candidates', icon: 'badge', link: '/admin/candidates' },
+        { label: 'Certificates', icon: 'verified', link: '/admin/certificates' },
+        { label: 'Scopes', icon: 'category', link: '/admin/scopes' },
+        { label: 'Reports', icon: 'analytics', link: '/admin/reports' },
+        { label: 'Users', icon: 'group', link: '/admin/users' },
+        { label: 'Login History', icon: 'history', link: '/admin/login-history' }
+      ];
     }
 
-    return items;
+    if (this.authService.isExaminer()) {
+      return [
+        { label: 'Candidates', icon: 'badge', link: '/admin/candidates' },
+        { label: 'Certificates', icon: 'verified', link: '/admin/certificates' }
+      ];
+    }
+
+    // Certification Manager & Technical Coordinator
+    return [
+      { label: 'Candidates', icon: 'badge', link: '/admin/candidates' },
+      { label: 'Certificates', icon: 'verified', link: '/admin/certificates' },
+      { label: 'Scopes', icon: 'category', link: '/admin/scopes' }
+    ];
   });
 
   toggleMobileMenu(): void {

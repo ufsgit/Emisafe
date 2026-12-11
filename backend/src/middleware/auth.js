@@ -26,7 +26,7 @@ async function authenticateAdmin(req, res, next) {
 
     // Verify admin still exists in database and load the full profile
     const [rows] = await db.query(
-      'SELECT id, name, email, role, photo, is_active FROM admins WHERE id = ?',
+      'SELECT id, name, username, email, role, photo, signature, is_active FROM admins WHERE id = ?',
       [decoded.id]
     );
 

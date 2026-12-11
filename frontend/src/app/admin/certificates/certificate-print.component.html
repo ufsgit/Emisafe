@@ -5,10 +5,12 @@
       <span class="material-symbols-outlined">arrow_back</span>
       Back to certificates
     </a>
-    <button type="button" class="btn btn-primary" (click)="print()">
-      <span class="material-symbols-outlined">print</span>
-      Print
-    </button>
+    @if (doc()) {
+      <button type="button" class="btn btn-primary" (click)="print()">
+        <span class="material-symbols-outlined">print</span>
+        Print / Save PDF
+      </button>
+    }
   </div>
 
   @if (isLoading()) {
@@ -22,92 +24,266 @@
       <h4>{{ loadError() }}</h4>
     </div>
   } @else if (doc(); as d) {
-    <div class="format-banner no-print">
-      <span class="material-symbols-outlined">info</span>
-      @if (activeFormat(); as fmt) {
-        <span>Client Certificate Format Active: <strong>{{ fmt.file_name }}</strong></span>
-        <a [href]="fmt.file_path" target="_blank" rel="noopener" class="format-link">View Raw Format</a>
-      } @else {
-        <span>Demo Certificate Format — Using default demo layout until the client format is uploaded.</span>
-      }
-    </div>
+    @if (d.approval !== 'approved' && auth.canApproveCertificates()) {
+      <div class="format-banner no-print">
+        <span class="material-symbols-outlined">pending_actions</span>
+        <span><strong>Pending Approval</strong> — Preview only. Other users cannot view or print this document until approved.</span>
+      </div>
+    }
 
-    <!-- A4 certificate sheet -->
+    <!-- Official Emirates Safety Services LLC A4 Certificate / Assessment Report -->
     <div
       class="a4-sheet"
-      [class.has-custom-bg]="activeFormat()?.mime_type?.startsWith('image/')"
-      [style.background-image]="activeFormat()?.mime_type?.startsWith('image/') ? 'url(' + activeFormat()!.file_path + ')' : null"
+      [class.sheet-fail]="d.status === 'Fail'"
+      [class.sheet-hold]="d.status === 'Withdrawn' || d.status === 'Withheld'"
     >
-      <div class="sheet-border">
-        <header class="cert-head">
-          <img src="/assets/logo/logo-navy.svg" alt="EmiSafe" class="cert-logo" />
-          <div class="cert-title-block">
-            <div class="cert-title">Certificate of Certification</div>
-            <div class="cert-sub">EmiSafe Certification Services</div>
-          </div>
-          <div class="cert-photo">
-            @if (d.candidatePhoto) {
-              <img [src]="d.candidatePhoto" [alt]="d.candidateName" />
-            } @else {
-              <span class="material-symbols-outlined">person</span>
-            }
-          </div>
+      @if (d.status === 'Fail') {
+        <!-- Fail Assessment Report Header (Non-EIAC) -->
+        <header class="cert-banner">
+          <img
+            class="cert-banner-img"
+            src="/assets/logo/cert-header-non-eiac.svg"
+            alt="Emirates Safety Services LLC"
+          />
         </header>
 
-        <div class="cert-body">
-          <p class="cert-lead">This is to certify that</p>
-          <p class="cert-name">{{ d.candidateName }}</p>
-          <p class="cert-eid">Emirates ID: <span class="font-mono">{{ d.emiratesIdMasked }}</span></p>
+        <!-- Fail Assessment Report Body -->
+        <div class="fail-report-content">
+          <h1 class="fail-report-title">ASSESSMENT REPORT</h1>
 
-          <p class="cert-lead">has successfully met the requirements of</p>
-          <p class="cert-scope">{{ d.scope }}</p>
+          <div class="fail-meta-block">
+            <div>
+              <span class="fail-meta-label">CUSTOMER:</span>
+              <span class="fail-meta-val">{{ (d.company || '—') | uppercase }}</span>
+            </div>
+            <div>
+              <span class="fail-meta-label">W/O:</span>
+              <span class="fail-meta-val">{{ d.workOrderDisplay }}</span>
+            </div>
+            <div>
+              <span class="fail-meta-label">DATE:</span>
+              <span class="fail-meta-val">{{ (d.issueDate | date:'dd-MMMM-yy') | uppercase }}</span>
+            </div>
+          </div>
 
-          <table class="cert-details">
-            <tbody>
-              <tr>
-                <th>Accreditation</th>
-                <td>{{ d.accreditation || '—' }}</td>
-                <th>Certificate Number</th>
-                <td class="font-mono font-bold">{{ d.number }}</td>
-              </tr>
-              <tr>
-                <th>Company</th>
-                <td>{{ d.company || '—' }}</td>
-                <th>Certification Status</th>
-                <td>{{ d.status }}</td>
-              </tr>
-              <tr>
-                <th>Issue Date</th>
-                <td>{{ d.issueDate | date:'dd MMM yyyy' }}</td>
-                <th>Expiry Date</th>
-                <td>{{ d.expiryDate | date:'dd MMM yyyy' }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <p class="fail-statement">
+            THIS IS TO STATE THAT ON {{ (d.issueDate | date:'dd-MMMM-yy') | uppercase }}. THE UNDERSIGNED CARRIED OUT {{ d.scope | uppercase }} ASSESSMENT AT {{ (d.company || '—') | uppercase }}, DUBAI, UAE AND AFTER THE EVALUATION OF BELOW MENTIONED CANDIDATE WAS NOT ABLE TO PASS THE EXAMINATION.
+          </p>
 
-          <div class="cert-bottom">
-            <div class="qr-block">
+          <div class="fail-candidate-line">
+            1) {{ d.candidateSalutationName }} ({{ d.emiratesIdFormatted }})
+          </div>
+
+          <div class="fail-remarks-line">
+            <span class="fail-remarks-label">REMARKS:</span>
+            <span class="fail-remarks-value">NOT COMPETENT FOR {{ d.scope | uppercase }}</span>
+          </div>
+          @if (d.scopeRemarks) {
+            <div class="fail-scope-notes">{{ d.scopeRemarks }}</div>
+          }
+
+          <div class="fail-sign-stamp-block">
+            <div class="fail-examiner-col">
+              <div class="fail-sig-wrap">
+                @if (d.examinerSignature) {
+                  <img [src]="d.examinerSignature" alt="Examiner signature" class="fail-sig-img" />
+                }
+              </div>
+              <div class="fail-examiner-name">{{ d.examinerName || d.examinerUsername || '—' }}</div>
+              <div class="fail-examiner-title">EXAMINER</div>
+            </div>
+            <img
+              src="/assets/logo/emisafe-stamp.svg"
+              alt="Emirates Safety Services L.L.C. Official Stamp"
+              class="fail-company-stamp"
+            />
+          </div>
+        </div>
+      } @else {
+        <!-- Full-bleed vector header banner (flush top-right EmiSafe emblem + official EIAC CB-PRS-031) -->
+        <header class="cert-banner">
+          <img
+            class="cert-banner-img"
+            [src]="d.accreditation === 'Non-EIAC' ? '/assets/logo/cert-header-non-eiac.svg' : '/assets/logo/cert-header-eiac.svg'"
+            alt="Emirates Safety Services LLC"
+          />
+        </header>
+
+        <!-- Main Certificate Body -->
+        <div class="cert-content">
+        <!-- Certificate No. & Work Order No. -->
+        <div class="cert-ref-row">
+          <div class="ref-item">
+            <span>Certificate No.: {{ d.number }}</span>
+          </div>
+          <div class="ref-item ref-item-right">
+            <span>Work Order No: {{ d.workOrderDisplay }}</span>
+          </div>
+        </div>
+
+        <!-- Centered Main Title -->
+        <div class="cert-main-heading">
+          @if (d.status === 'Fail') {
+            <span class="result-pill result-pill-fail">Assessment Result: Fail</span>
+          } @else if (d.status === 'Withdrawn' || d.status === 'Withheld') {
+            <span class="result-pill result-pill-hold">Assessment Status: {{ d.status }}</span>
+          }
+          <h1 class="certify-title" [class.certify-title-fail]="d.status === 'Fail'">
+            {{ d.status === 'Pass' ? 'THIS IS TO CERTIFY THAT' : 'THIS IS TO RECORD THAT' }}
+          </h1>
+        </div>
+
+        <!-- Symmetric 3-Column Identity: Left QR Code + Center Identity + Right-Side Photo -->
+        <section class="cert-identity-grid">
+          <div class="identity-qr-col">
+            <div class="cert-qr-box">
               @if (qrDataUrl()) {
                 <img class="qr-img" [src]="qrDataUrl()" alt="Verification QR code" />
               } @else {
                 <div class="qr-placeholder"></div>
               }
-              <span class="qr-caption">Scan to verify this certificate</span>
-            </div>
-
-            <div class="signature-block">
-              <div class="sig-line"></div>
-              <span class="sig-role">Authorised Signatory</span>
-              <span class="sig-org">EmiSafe Certification Services</span>
+              <span class="qr-caption">Scan to Verify</span>
             </div>
           </div>
-        </div>
 
-        <footer class="cert-foot">
-          <span>Printed on: {{ today | date:'dd MMM yyyy' }}</span>
-          <span class="font-mono">{{ d.number }}</span>
-        </footer>
+          <div class="identity-center">
+            <div class="cand-name">{{ d.candidateSalutationName }}</div>
+            <div class="cand-eid">EID.: {{ d.emiratesIdFormatted }}</div>
+            <div class="stmt-of">OF</div>
+            <div class="stmt-company">{{ (d.company || '—') | uppercase }}</div>
+          </div>
+
+          <div class="identity-photo-col">
+            <div class="cert-photo">
+              @if (d.candidatePhoto) {
+                <img [src]="d.candidatePhoto" [alt]="d.candidateName" />
+              } @else {
+                <div class="photo-fallback">
+                  <span class="material-symbols-outlined">person</span>
+                  <span>PHOTO</span>
+                </div>
+              }
+            </div>
+          </div>
+        </section>
+
+        <!-- Competency Statement, Scope, References & Dates -->
+        <section class="cert-statement">
+          @if (d.status === 'Fail') {
+            <p class="stmt-text stmt-text-fail">UNDERTOOK AN ASSESSMENT AND DID NOT MEET</p>
+            <p class="stmt-text stmt-text-fail">THE REQUIRED COMPETENCY CRITERIA FOR</p>
+          } @else if (d.status === 'Withdrawn' || d.status === 'Withheld') {
+            <p class="stmt-text">ASSESSMENT RECORD ({{ d.status | uppercase }}) FOR</p>
+          } @else {
+            <p class="stmt-text">HAS SUCCESSFULLY COMPLETED</p>
+            <p class="stmt-text">AN ASSESSMENT AND FOUND COMPETENT FOR</p>
+          }
+
+          <p class="stmt-scope" [class.stmt-scope-fail]="d.status === 'Fail'">{{ d.scope | uppercase }}</p>
+          @if (d.scopeRemarks) {
+            <p class="stmt-remarks">{{ d.scopeRemarks }}</p>
+          }
+
+          <p class="stmt-references">References: - PHSD, EIAC-RQ-CB-006 &amp; ISO 17024:2012</p>
+
+          <div class="cert-dates-row">
+            <span>ISSUE DATE: {{ d.issueDate | date:'dd.MM.yyyy' }}</span>
+            @if (d.status === 'Pass') {
+              <span>DATE OF EXPIRY: {{ d.expiryDate | date:'dd.MM.yyyy' }}</span>
+            } @else {
+              <span>VALIDITY: NOT APPLICABLE ({{ d.status | uppercase }})</span>
+            }
+          </div>
+        </section>
+
+        @if (d.status === 'Fail') {
+          <p class="cert-fail-note">
+            This record is issued for assessment documentation only and does not confer competency certification.
+          </p>
+        }
+
+        <!-- Disclaimer -->
+        <section class="cert-disclaimer">
+          This certificate is not an authority to drive. This Certificate shall not be reproduced except in fully without the approval of the Emirates Safety Services LLC and the client. The Certification results relate exclusively to the above mentioned work ordered and the operators or the riggers certified. The certificate is issued subject to under no circumstances whatsoever Emirates Safety Services LLC shall be liable for any injury or damage to any person, or occurring by reason of negligence of operator or any defect in materials, machinery, equipment or other items other than such defects ascertainable by normally accepted testing standards. This Certificate is the property of Emirates Safety Services LLC, to be used by authorized person only under conditions of use as per Reference Standards. The authority to suspend, withdraw, or reduce the scope of certification lies solely with the company. This is not a driving License
+        </section>
+
+        <!-- Signatures: Examiner (left) & Approved By (right) -->
+        <section class="cert-signatures">
+          <div class="signature-col signature-col-left">
+            <div class="sig-heading">Examiner</div>
+            <div class="sig-image-wrap">
+              @if (d.examinerSignature) {
+                <img [src]="d.examinerSignature" alt="Examiner signature" class="sig-img" />
+              }
+            </div>
+            <div class="sig-line"></div>
+            <div class="sig-meta">
+              <div>Name: {{ d.examinerName || d.examinerUsername || '—' }}</div>
+              <div>Designation: Examiner</div>
+            </div>
+          </div>
+
+          <div class="signature-col signature-col-right">
+            <div class="sig-heading">Approved By</div>
+            <div class="sig-image-wrap">
+              @if (d.managerSignature) {
+                <img [src]="d.managerSignature" alt="Certification Manager signature" class="sig-img" />
+              }
+            </div>
+            <div class="sig-line"></div>
+            <div class="sig-meta sig-meta-center">
+              <div>{{ d.managerName || d.managerUsername || '—' }}</div>
+              <div>Certification Manager</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Electronic Certificate Notice -->
+        <section class="cert-electronic-notice">
+          <strong>ELECTRONIC CERTIFICATE NOTICE:</strong> This Certificate is issued electronically and the digitally generated PDF shall constitute the original and valid certificate. No physical printing, hard copy, or separately issued original document is required. Any printed copy shall be deemed a reproduction of the electronically issued original.
+        </section>
+
+        <!-- Form Control Code (bottom-left) -->
+        <div class="cert-form-row">
+          <div class="form-code">QP-CB-10-F03/Rev.7/01.07.2025</div>
+        </div>
       </div>
+      }
+
+      <!-- Official Company Contact Footer -->
+      <footer class="cert-contact-footer">
+        <div class="contact-line">
+          <span class="contact-item">
+            <svg class="contact-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#B91C1C" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/>
+            </svg>
+            <span>Off. No. 05, Al Garhoud Centre, Al Garhoud, P.O. Box: 22197, Dubai, UAE.</span>
+          </span>
+          <span class="contact-sep">|</span>
+          <span class="contact-item">
+            <svg class="contact-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#B91C1C" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/>
+            </svg>
+            <span>600551235</span>
+          </span>
+          <span class="contact-sep">|</span>
+          <span class="contact-item"><span>+971 4 8880801</span></span>
+          <span class="contact-sep">|</span>
+          <span class="contact-item">
+            <svg class="contact-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#B91C1C" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 9h-3.02a15.6 15.6 0 0 0-1.18-5.01A8.03 8.03 0 0 1 18.93 11zM12 4.04c.93 1.28 1.65 3.04 1.93 4.96h-3.86c.28-1.92 1-3.68 1.93-4.96zM4.26 13h3.02c.16 1.78.57 3.49 1.18 5.01A8.03 8.03 0 0 1 4.26 13zm3.02-2H4.26a8.03 8.03 0 0 1 4.2-5.01A15.6 15.6 0 0 0 7.28 11zM12 19.96c-.93-1.28-1.65-3.04-1.93-4.96h3.86c-.28 1.92-1 3.68-1.93 4.96zM14.34 13H9.66a13.7 13.7 0 0 1 0-2h4.68a13.7 13.7 0 0 1 0 2zm.39 5.01c.61-1.52 1.02-3.23 1.18-5.01h3.02a8.03 8.03 0 0 1-4.2 5.01z"/>
+            </svg>
+            <span>www.emisafe.ae</span>
+          </span>
+          <span class="contact-sep">|</span>
+          <span class="contact-item">
+            <svg class="contact-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#B91C1C" d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>
+            </svg>
+            <span>sales@emisafe.ae</span>
+          </span>
+        </div>
+      </footer>
     </div>
   }
 </div>

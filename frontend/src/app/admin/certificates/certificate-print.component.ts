@@ -1,7 +1,8 @@
 import { Component, OnInit, inject, signal, PLATFORM_ID } from '@angular/core';
 import { CommonModule, DatePipe, isPlatformBrowser } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { CertificateService, CertificateFormatItem } from '../../core/services/certificate.service';
+import { CertificateService } from '../../core/services/certificate.service';
+import { AuthService } from '../../core/services/auth.service';
 import {
   CertificateDocument,
   buildVerifyUrl,
@@ -20,25 +21,16 @@ export class CertificatePrintComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private certService = inject(CertificateService);
   private platformId = inject(PLATFORM_ID);
+  public auth = inject(AuthService);
 
   public doc = signal<CertificateDocument | null>(null);
   public isLoading = signal<boolean>(true);
   public loadError = signal<string>('');
   public qrDataUrl = signal<string>('');
   public verifyUrl = signal<string>('');
-  public activeFormat = signal<CertificateFormatItem | null>(null);
   public today = new Date();
 
   ngOnInit(): void {
-    this.certService.getCertificateFormat().subscribe({
-      next: (res) => {
-        if (res.success) {
-          this.activeFormat.set(res.data?.format || null);
-        }
-      },
-      error: () => {}
-    });
-
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
       this.loadCertificate(parseInt(id, 10));
@@ -56,16 +48,24 @@ export class CertificatePrintComponent implements OnInit {
       next: (res) => {
         this.isLoading.set(false);
         const doc = toCertificateDocument(res);
-        if (doc) {
-          this.doc.set(doc);
-          this.generateQr(doc.number);
-        } else {
+        if (!doc) {
           this.loadError.set('Certificate not found.');
+          return;
         }
+        if (doc.status === 'Withdrawn' || doc.status === 'Withheld') {
+          this.loadError.set(`Certificate generation is not available for ${doc.status} records. Use Public Verification to check status.`);
+          return;
+        }
+        if (doc.approval !== 'approved' && !this.auth.canApproveCertificates()) {
+          this.loadError.set('This certificate is pending manager approval and cannot be printed yet.');
+          return;
+        }
+        this.doc.set(doc);
+        this.generateQr(doc.number);
       },
-      error: () => {
+      error: (err) => {
         this.isLoading.set(false);
-        this.loadError.set('Failed to load certificate.');
+        this.loadError.set(err.error?.message || 'Failed to load certificate.');
       }
     });
   }

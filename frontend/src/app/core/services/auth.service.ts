@@ -9,9 +9,11 @@ export type UserRole = 'admin' | 'certification_manager' | 'examiner' | 'technic
 export interface AdminUser {
   id: number;
   name: string;
-  email: string;
+  username: string;
+  email?: string;
   role?: UserRole | string;
   photo?: string | null;
+  signature?: string | null;
   is_active?: number | boolean;
 }
 
@@ -33,16 +35,37 @@ export class AuthService {
   public isAdmin = computed<boolean>(() => this.role() === 'admin');
   /** True when the signed-in user is a certification manager. */
   public isManager = computed<boolean>(() => this.role() === 'certification_manager');
+  /** True when the signed-in user is an examiner. */
+  public isExaminer = computed<boolean>(() => this.role() === 'examiner');
   /** True when the signed-in user is a technical coordinator (supervisor). */
   public isCoordinator = computed<boolean>(() => this.role() === 'technical_coordinator');
-  /** True when the signed-in user may issue, edit, or delete certificates. */
-  public canManageCertificates = computed<boolean>(() =>
-    ['admin', 'certification_manager', 'examiner'].includes(this.role())
+  /** Admin and Examiners can issue new certificates. */
+  public canIssueCertificates = computed<boolean>(() =>
+    ['admin', 'examiner'].includes(this.role())
   );
-  /** True when the signed-in user may edit, deactivate, or delete existing candidates/scopes/documents. */
+  /** Only Administrators can edit or delete existing certificates. */
+  public canManageCertificates = computed<boolean>(() => this.role() === 'admin');
+  /** Admin and Certification Manager can approve certificates and preview pending printouts. */
+  public canApproveCertificates = computed<boolean>(() =>
+    ['admin', 'certification_manager'].includes(this.role())
+  );
+  /** Admin, Certification Manager, and Technical Coordinator can view and edit candidates. */
+  public canEditCandidates = computed<boolean>(() =>
+    ['admin', 'certification_manager', 'technical_coordinator'].includes(this.role())
+  );
+  /** Only Administrators can deactivate or delete candidates / documents. */
+  public canDeleteCandidates = computed<boolean>(() => this.role() === 'admin');
+  /** Admin, Certification Manager, and Technical Coordinator can manage scopes & edit records. */
   public canModifyRecords = computed<boolean>(() =>
-    ['admin', 'certification_manager', 'examiner'].includes(this.role())
+    ['admin', 'certification_manager', 'technical_coordinator'].includes(this.role())
   );
+  /** Default landing route per role (prevents redirecting non-admins to admin-only dashboard). */
+  public defaultRoute = computed<string>(() => {
+    const r = this.role();
+    if (r === 'admin') return '/admin/dashboard';
+    if (r === 'certification_manager') return '/admin/certificates';
+    return '/admin/candidates';
+  });
 
   /** Human readable role label for the UI. */
   public roleLabel = computed<string>(() => {
@@ -61,7 +84,7 @@ export class AuthService {
     }
   }
 
-  login(credentials: { email: string; password: string }): Observable<any> {
+  login(credentials: { username: string; password: string }): Observable<any> {
     return this.http.post<any>('/api/auth/login', credentials).pipe(
       tap(res => {
         if (res.success && res.data?.admin) {
@@ -112,14 +135,18 @@ export class AuthService {
     );
   }
 
-  /** Keep only the user fields the UI needs ({ name, email, role, photo }). */
+  /** Keep only the user fields the UI needs ({ id, name, username, role, photo, signature }). */
   private normalizeUser(raw: any): AdminUser {
+    const email = raw?.email || '';
+    const username = raw?.username || (email.includes('@') ? email.split('@')[0] : email);
     return {
       id: raw?.id,
       name: raw?.name || '',
-      email: raw?.email || '',
+      username: username || '',
+      email,
       role: raw?.role || '',
       photo: raw?.photo || null,
+      signature: raw?.signature || null,
       is_active: raw?.is_active
     };
   }

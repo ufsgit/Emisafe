@@ -17,15 +17,14 @@ const typeValidationRules = [
   handleValidationErrors
 ];
 
-const SCOPE_MODIFY_ROLES = ['admin', 'certification_manager', 'examiner'];
+const SCOPE_MANAGE_ROLES = ['admin', 'certification_manager', 'technical_coordinator'];
 
 router.get('/', certificateTypeController.listCertificateTypes);
 router.get('/:id', [param('id').isInt().withMessage('Valid ID required.'), handleValidationErrors], certificateTypeController.getCertificateTypeById);
-// Technical Coordinator (and all staff roles) may add certification scopes
-router.post('/', typeValidationRules, certificateTypeController.createCertificateType);
-// Editing or deactivating existing scopes requires non-coordinator privileges
-router.put('/:id', requireRole(...SCOPE_MODIFY_ROLES), [param('id').isInt().withMessage('Valid ID required.'), ...typeValidationRules], certificateTypeController.updateCertificateType);
-router.patch('/:id/toggle-status', requireRole(...SCOPE_MODIFY_ROLES), [param('id').isInt().withMessage('Valid ID required.'), handleValidationErrors], certificateTypeController.toggleCertificateTypeStatus);
+// Technical Coordinator, Certification Manager, and Admin may add/edit scopes (Examiner is read-only for dropdowns)
+router.post('/', requireRole(...SCOPE_MANAGE_ROLES), typeValidationRules, certificateTypeController.createCertificateType);
+router.put('/:id', requireRole(...SCOPE_MANAGE_ROLES), [param('id').isInt().withMessage('Valid ID required.'), ...typeValidationRules], certificateTypeController.updateCertificateType);
+router.patch('/:id/toggle-status', requireRole(...SCOPE_MANAGE_ROLES), [param('id').isInt().withMessage('Valid ID required.'), handleValidationErrors], certificateTypeController.toggleCertificateTypeStatus);
 
 module.exports = router;
 

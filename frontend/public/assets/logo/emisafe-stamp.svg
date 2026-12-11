@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" width="260" height="260" role="img" aria-label="Emirates Safety Services L.L.C. Official Stamp">
+  <defs>
+    <path id="stamp-top-arc" d="M 45,130 A 85,85 0 1,1 215,130" />
+    <path id="stamp-bottom-arc" d="M 34,130 A 96,96 0 1,0 226,130" />
+  </defs>
+
+  <!-- Outer Serrated Seal Edge -->
+  <path
+    d="M130.00,5.00 L137.62,13.75 L146.32,6.07 L152.73,15.74 L162.35,9.26 L167.45,19.68 L177.84,14.52 L181.53,25.51 L192.50,21.75 L194.72,33.13 L206.10,30.83 L206.81,42.41 L218.39,41.61 L217.59,53.19 L229.17,53.90 L226.87,65.28 L238.25,67.50 L234.49,78.47 L245.48,82.16 L240.32,92.55 L250.74,97.65 L244.26,107.27 L253.93,113.68 L246.25,122.38 L255.00,130.00 L246.25,137.62 L253.93,146.32 L244.26,152.73 L250.74,162.35 L240.32,167.45 L245.48,177.84 L234.49,181.53 L238.25,192.50 L226.87,194.72 L229.17,206.10 L217.59,206.81 L218.39,218.39 L206.81,217.59 L206.10,229.17 L194.72,226.87 L192.50,238.25 L181.53,234.49 L177.84,245.48 L167.45,240.32 L162.35,250.74 L152.73,244.26 L146.32,253.93 L137.62,246.25 L130.00,255.00 L122.38,246.25 L113.68,253.93 L107.27,244.26 L97.65,250.74 L92.55,240.32 L82.16,245.48 L78.47,234.49 L67.50,238.25 L65.28,226.87 L53.90,229.17 L53.19,217.59 L41.61,218.39 L42.41,206.81 L30.83,206.10 L33.13,194.72 L21.75,192.50 L25.51,181.53 L14.52,177.84 L19.68,167.45 L9.26,162.35 L15.74,152.73 L6.07,146.32 L13.75,137.62 L5.00,130.00 L13.75,122.38 L6.07,113.68 L15.74,107.27 L9.26,97.65 L19.68,92.55 L14.52,82.16 L25.51,78.47 L21.75,67.50 L33.13,65.28 L30.83,53.90 L42.41,53.19 L41.61,41.61 L53.19,42.41 L53.90,30.83 L65.28,33.13 L67.50,21.75 L78.47,25.51 L82.16,14.52 L92.55,19.68 L97.65,9.26 L107.27,15.74 L113.68,6.07 L122.38,13.75 Z"
+    fill="none"
+    stroke="#1B55B5"
+    stroke-width="2"
+    stroke-linejoin="round"
+  />
+
+  <!-- Concentric Rings -->
+  <circle cx="130" cy="130" r="112" fill="none" stroke="#1B55B5" stroke-width="2.2" />
+  <circle cx="130" cy="130" r="107" fill="none" stroke="#1B55B5" stroke-width="1.2" />
+  <circle cx="130" cy="130" r="72" fill="none" stroke="#1B55B5" stroke-width="1.8" />
+
+  <!-- Top Arabic Text -->
+  <text fill="#1B55B5" font-family="Arial, 'Segoe UI', Tahoma, sans-serif" font-size="18" font-weight="700">
+    <textPath href="#stamp-top-arc" startOffset="50%" text-anchor="middle">خدمات الإمارات للسلامة (ذ.م.م)</textPath>
+  </text>
+
+  <!-- Bottom English Text -->
+  <text fill="#1B55B5" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" letter-spacing="0.4">
+    <textPath href="#stamp-bottom-arc" startOffset="50%" text-anchor="middle">EMIRATES SAFETY SERVICES L.L.C.</textPath>
+  </text>
+
+  <!-- Left & Right Divider Stars -->
+  <polygon
+    transform="translate(40.5, 130)"
+    points="0,-6.5 1.58,-2.17 6.18,-2.01 2.55,0.83 3.82,5.26 0,2.68 -3.82,5.26 -2.55,0.83 -6.18,-2.01 -1.58,-2.17"
+    fill="#1B55B5"
+  />
+  <polygon
+    transform="translate(219.5, 130)"
+    points="0,-6.5 1.58,-2.17 6.18,-2.01 2.55,0.83 3.82,5.26 0,2.68 -3.82,5.26 -2.55,0.83 -6.18,-2.01 -1.58,-2.17"
+    fill="#1B55B5"
+  />
+
+  <!-- Center Angled Location Block -->
+  <g transform="translate(130, 130) rotate(-28)" fill="#1B55B5" text-anchor="middle" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-weight="700">
+    <text x="0" y="-4" font-size="15">P.O. Box: 22197</text>
+    <text x="0" y="16" font-size="15">Dubai - U.A.E</text>
+  </g>
+</svg>

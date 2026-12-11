@@ -22,6 +22,12 @@ export interface Employee {
   certificates_count?: number;
 }
 
+export interface EmployeeDocumentUpload {
+  doc_type: string;
+  file_name: string;
+  dataBase64: string;
+}
+
 export interface EmployeeDocument {
   id: number;
   doc_type: string;
@@ -80,11 +86,11 @@ export class EmployeeService {
     return this.http.get<{ success: boolean; data: CandidateLookup }>('/api/employees/lookup', { params });
   }
 
-  createEmployee(data: Partial<Employee>): Observable<{ success: boolean; message: string; data: { employee: Employee } }> {
+  createEmployee(data: Partial<Employee> & { documents?: EmployeeDocumentUpload[] }): Observable<{ success: boolean; message: string; data: { employee: Employee } }> {
     return this.http.post<{ success: boolean; message: string; data: { employee: Employee } }>('/api/employees', data);
   }
 
-  updateEmployee(id: number, data: Partial<Employee>): Observable<{ success: boolean; message: string; data: { employee: Employee } }> {
+  updateEmployee(id: number, data: Partial<Employee> & { documents?: EmployeeDocumentUpload[] }): Observable<{ success: boolean; message: string; data: { employee: Employee } }> {
     return this.http.put<{ success: boolean; message: string; data: { employee: Employee } }>(`/api/employees/${id}`, data);
   }
 

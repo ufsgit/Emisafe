@@ -14,6 +14,7 @@ export interface CertificateItem {
   expiry_date: string;
   status: 'Pass' | 'Fail' | 'Withdrawn' | 'Withheld';
   scope_name?: string;
+  scope_remarks?: string | null;
   accreditation_status?: 'EIAC' | 'Non-EIAC' | null;
   company_name?: string | null;
   approval_status?: 'pending' | 'approved';
@@ -27,17 +28,6 @@ export interface CertificateItem {
   validity_status: 'Valid' | 'Expiring Soon' | 'Expired' | 'Fail' | 'Withdrawn' | 'Withheld';
   is_valid?: boolean;
   days_remaining?: number;
-}
-
-export interface CertificateFormatItem {
-  id: number;
-  file_name: string;
-  file_path: string;
-  mime_type?: string | null;
-  file_size?: number | null;
-  uploaded_by?: number | null;
-  uploaded_by_name?: string | null;
-  created_at?: string;
 }
 
 /** Preview of the certificate number the server would generate next. */
@@ -111,29 +101,10 @@ export class CertificateService {
     return this.http.delete<{ success: boolean; message: string; data: { id: number } }>(`/api/certificates/${id}`);
   }
 
-  getCertificateFormat(): Observable<{ success: boolean; data: { format: CertificateFormatItem | null } }> {
-    return this.http.get<{ success: boolean; data: { format: CertificateFormatItem | null } }>('/api/certificates/format');
-  }
-
-  uploadCertificateFormat(payload: {
-    file_name: string;
-    mime_type?: string;
-    file_size?: number;
-    dataBase64: string;
-  }): Observable<{ success: boolean; message: string; data: { format: CertificateFormatItem } }> {
-    return this.http.post<{ success: boolean; message: string; data: { format: CertificateFormatItem } }>(
-      '/api/certificates/format',
-      payload
-    );
-  }
-
-  deleteCertificateFormat(): Observable<{ success: boolean; message: string }> {
-    return this.http.delete<{ success: boolean; message: string }>('/api/certificates/format');
-  }
-
   /**
-   * Preview of the certificate number the server generates for a work order:
-   * WOR-yy/<work order>/<ddmm>-<CODE>-C<sequence>.
+   * Preview of the certificate number the server generates:
+   * WOR-yy/<work order>/<ddmm>-<CODE>-C<sequence>
+   * (restarts at C1 per work order, date, and examiner code).
    */
   getNextCertificateNumber(query: {
     work_order: string;
@@ -144,30 +115,6 @@ export class CertificateService {
     if (query.code) params = params.set('code', query.code);
     if (query.issue_date) params = params.set('issue_date', query.issue_date);
     return this.http.get<{ success: boolean } & NextCertificateNumber>('/api/certificates/next-number', { params });
-  }
-
-  /** Raw certificate format files (newest first). */
-  getCertificateFormats(): Observable<{ success: boolean; data: { formats: CertificateFormatItem[]; format: CertificateFormatItem | null } }> {
-    return this.http.get<{ success: boolean; data: { formats: CertificateFormatItem[]; format: CertificateFormatItem | null } }>(
-      '/api/certificate-formats'
-    );
-  }
-
-  /** Uploads the raw certificate format (admin only). */
-  uploadCertificateFormatFile(payload: {
-    file_name: string;
-    mime_type?: string;
-    dataBase64: string;
-  }): Observable<{ success: boolean; message: string; data: { format: CertificateFormatItem } }> {
-    return this.http.post<{ success: boolean; message: string; data: { format: CertificateFormatItem } }>(
-      '/api/certificate-formats',
-      payload
-    );
-  }
-
-  /** Removes a single raw certificate format file (admin only). */
-  deleteCertificateFormatFile(id: number): Observable<{ success: boolean; message: string; data: { id: number } }> {
-    return this.http.delete<{ success: boolean; message: string; data: { id: number } }>(`/api/certificate-formats/${id}`);
   }
 }
 

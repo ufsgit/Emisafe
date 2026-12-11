@@ -156,3 +156,47 @@
 .confirm-modal {
   max-width: 440px;
 }
+
+.sig-thumb {
+  height: 28px;
+  max-width: 96px;
+  object-fit: contain;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: #ffffff;
+  padding: 2px 4px;
+}
+
+.sig-row-btn {
+  gap: 4px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+
+  .material-symbols-outlined {
+    font-size: 15px;
+  }
+}
+
+.sig-modal-sub {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.sig-preview-box {
+  height: 110px;
+  border: 1.5px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+  background: #F8FAFC;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  margin-bottom: 12px;
+}
+
+.sig-preview-img {
+  max-width: 100%;
+  max-height: 92px;
+  object-fit: contain;
+}

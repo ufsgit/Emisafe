@@ -17,7 +17,7 @@ export class LoginComponent {
   private router = inject(Router);
   public theme = inject(ThemeService);
 
-  public email = '';
+  public username = '';
   public password = '';
   public showPassword = false;
   public readonly currentYear = new Date().getFullYear();
@@ -29,26 +29,26 @@ export class LoginComponent {
   }
 
   onSubmit(): void {
-    if (!this.email.trim() || !this.password.trim()) {
-      this.errorMessage.set('Please provide both email and password.');
+    if (!this.username.trim() || !this.password.trim()) {
+      this.errorMessage.set('Please provide both username and password.');
       return;
     }
 
     this.isLoading.set(true);
     this.errorMessage.set('');
 
-    this.authService.login({ email: this.email.trim(), password: this.password }).subscribe({
+    this.authService.login({ username: this.username.trim(), password: this.password }).subscribe({
       next: (res) => {
         this.isLoading.set(false);
         if (res.success) {
-          this.router.navigate(['/admin/dashboard']);
+          this.router.navigate([this.authService.defaultRoute()]);
         } else {
           this.errorMessage.set(res.message || 'Login failed.');
         }
       },
       error: (err) => {
         this.isLoading.set(false);
-        this.errorMessage.set(err.error?.message || 'Invalid email or password.');
+        this.errorMessage.set(err.error?.message || 'Invalid username or password.');
       }
     });
   }

@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const config = require('../config/env');
+const { saveBase64Upload } = require('../services/uploadService');
 
 const ROLES = ['admin', 'certification_manager', 'examiner', 'technical_coordinator'];
 
@@ -11,19 +12,26 @@ function clientIp(req) {
   return (raw || '').replace(/^::ffff:/i, '').slice(0, 64);
 }
 
+function normalizeUsernameInput(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (!value) return '';
+  return value.includes('@') ? value.split('@')[0] : value;
+}
+
 async function login(req, res, next) {
   try {
-    const { email, password } = req.body;
+    const { username, email, password } = req.body;
+    const loginName = normalizeUsernameInput(username || email);
 
     const [rows] = await db.query(
-      'SELECT id, name, email, password_hash, role, photo, is_active FROM admins WHERE email = ?',
-      [email]
+      'SELECT id, name, username, email, password_hash, role, photo, signature, is_active FROM admins WHERE LOWER(username) = LOWER(?)',
+      [loginName]
     );
 
     if (rows.length === 0) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password.'
+        message: 'Invalid username or password.'
       });
     }
 
@@ -33,7 +41,7 @@ async function login(req, res, next) {
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password.'
+        message: 'Invalid username or password.'
       });
     }
 
@@ -46,7 +54,7 @@ async function login(req, res, next) {
 
     // JWT carries the role so downstream checks can be made without a DB hit
     const token = jwt.sign(
-      { id: admin.id, email: admin.email, name: admin.name, role: admin.role },
+      { id: admin.id, username: admin.username, name: admin.name, role: admin.role },
       config.JWT_SECRET,
       { expiresIn: config.JWT_EXPIRES_IN }
     );
@@ -54,12 +62,13 @@ async function login(req, res, next) {
     // Record every successful login
     try {
       await db.query(
-        `INSERT INTO login_history (user_id, name, email, role, ip, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO login_history (user_id, name, username, email, role, ip, user_agent)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           admin.id,
           admin.name,
-          admin.email,
+          admin.username,
+          admin.email || null,
           admin.role || null,
           clientIp(req),
           (req.headers['user-agent'] || '').slice(0, 500)
@@ -82,9 +91,10 @@ async function login(req, res, next) {
     const profile = {
       id: admin.id,
       name: admin.name,
-      email: admin.email,
+      username: admin.username,
       role: admin.role,
       photo: admin.photo || null,
+      signature: admin.signature || null,
       is_active: admin.is_active
     };
 
@@ -115,14 +125,15 @@ async function logout(req, res) {
 }
 
 async function me(req, res) {
-  // authenticateAdmin attaches id, name, email, role, photo, is_active
+  // authenticateAdmin attaches id, name, username, email, role, photo, signature, is_active
   const a = req.admin;
   const profile = {
     id: a.id,
     name: a.name,
-    email: a.email,
+    username: a.username,
     role: a.role,
     photo: a.photo || null,
+    signature: a.signature || null,
     is_active: a.is_active
   };
   return res.json({
@@ -131,6 +142,62 @@ async function me(req, res) {
       admin: profile
     }
   });
+}
+
+async function uploadOwnSignature(req, res, next) {
+  try {
+    const { signature } = req.body || {};
+    if (!signature || typeof signature !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Signature image is required.'
+      });
+    }
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(signature.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid signature format. Please upload a PNG, JPG, or WEBP image.'
+      });
+    }
+
+    const [rows] = await db.query('SELECT id, role, signature FROM admins WHERE id = ?', [req.admin.id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    if (rows[0].signature) {
+      return res.status(403).json({
+        success: false,
+        message: 'Signature already added. Only an administrator can edit it.'
+      });
+    }
+
+    const sigFolder = rows[0].role === 'certification_manager'
+      ? 'signatures/certification-manager'
+      : rows[0].role === 'examiner'
+        ? 'signatures/examiner'
+        : 'signatures/other';
+
+    const savedPath = await saveBase64Upload(signature, sigFolder, 'signature');
+    if (!savedPath) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid signature image. Please upload a valid PNG/JPG image.'
+      });
+    }
+
+    await db.query('UPDATE admins SET signature = ? WHERE id = ?', [savedPath, req.admin.id]);
+
+    return res.json({
+      success: true,
+      message: 'Signature added successfully.',
+      data: {
+        signature: savedPath
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 async function loginHistory(req, res, next) {
@@ -144,9 +211,9 @@ async function loginHistory(req, res, next) {
     const params = [];
 
     if (search) {
-      whereClauses.push('(name LIKE ? OR email LIKE ? OR role LIKE ?)');
+      whereClauses.push('(name LIKE ? OR username LIKE ? OR email LIKE ? OR role LIKE ?)');
       const term = `%${search}%`;
-      params.push(term, term, term);
+      params.push(term, term, term, term);
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -158,7 +225,7 @@ async function loginHistory(req, res, next) {
     const total = countRows[0].total;
 
     const [rows] = await db.query(
-      `SELECT id, name, email, role, ip, user_agent, login_at
+      `SELECT id, name, COALESCE(username, SUBSTRING_INDEX(email, '@', 1)) AS username, role, ip, user_agent, login_at
        FROM login_history
        ${whereSql}
        ORDER BY login_at DESC, id DESC
@@ -184,5 +251,6 @@ module.exports = {
   login,
   logout,
   me,
+  uploadOwnSignature,
   loginHistory
 };

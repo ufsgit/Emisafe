@@ -39,7 +39,7 @@ export class LoginHistoryComponent implements OnInit {
   ngOnInit(): void {
     if (!this.auth.isAdmin()) {
       this.toast.error('Administrator access required.');
-      this.router.navigate(['/admin/dashboard']);
+      this.router.navigate([this.auth.defaultRoute()]);
       return;
     }
     this.loadHistory();
